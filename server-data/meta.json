@@ -461,5 +461,28 @@
     "brasil_fat_total": 25085050.34,
     "iguatemi_fat_total": 29476481.84,
     "rule": "Mesma regra: presença via aliases; fat mês = 8123 charged EOM senão P1 revenue; card_fee fora; aliases → max/mês"
+  },
+  "contribuicao_salao": {
+    "generated_at": "2026-12-08T22:30:00.000Z",
+    "periodo": "2026-01-01 a 2026-10-31",
+    "formula": "contribuicao = rateio(house_share ou estimado) + charged × admin_pct",
+    "admin_defaults": {
+      "brasil": {
+        "admin_pct": 5
+      },
+      "iguatemi": {
+        "admin_pct": 7
+      }
+    },
+    "brasil": {
+      "n": 65,
+      "contribuicao_total": 12734718.52,
+      "media": 195918.75
+    },
+    "iguatemi": {
+      "n": 62,
+      "contribuicao_total": 15279143.47,
+      "media": 246437.8
+    }
   }
 }

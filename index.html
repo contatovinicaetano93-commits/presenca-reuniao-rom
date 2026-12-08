@@ -220,6 +220,9 @@
   .unit-toggle { margin-bottom: 10px; }
   .unit-panels { display: block; }
   .unit-panels > [data-unit-panel][hidden] { display: none !important; }
+  .soft { color: var(--muted); font-size: 11px; font-weight: 600; margin-left: 4px; }
+  .contrib-table table { min-width: 1100px; }
+  .contrib-table td.mute { color: #b7b1a6; }
   @media (max-width: 560px) {
     .unit-compare { grid-template-columns: 1fr; }
   }
@@ -588,6 +591,8 @@ async function boot(sessionUser){
   const ig = DATA.unidades.iguatemi || null;
   const mBr = DATA.monthly.brasil || [];
   const mIg = DATA.monthly.iguatemi || [];
+  const contribBr = (DATA.contribuicao && DATA.contribuicao.brasil) || null;
+  const contribIg = (DATA.contribuicao && DATA.contribuicao.iguatemi) || null;
   const accessUnit = USER.unit; // brasil | iguatemi | ambas
   const canBrasil = accessUnit === 'ambas' || accessUnit === 'brasil';
   const canIguatemi = accessUnit === 'ambas' || accessUnit === 'iguatemi';
@@ -834,6 +839,55 @@ function financeBlock(u, cls){
   </article>`;
 }
 
+/** Contribuição ao salão = rateio + taxa adm (por profissional, acumulado + mês a mês). */
+function contribBlock(c, cls){
+  if (!c) return '';
+  const months = c.months || [];
+  const pros = c.professionals || [];
+  const rows = pros.map((p,i) => {
+    const monthCells = months.map(m => {
+      const cell = (p.meses || {})[m];
+      if (!cell) return `<td class="num mute">—</td>`;
+      const tip = `${cell.label}: fat R$ ${money(cell.fat_bruto)} · rateio R$ ${money(cell.rateio)} (${cell.rateio_source}) · adm R$ ${money(cell.taxa_adm)}`;
+      return `<td class="num" title="${esc(tip)}">${money(cell.contribuicao)}</td>`;
+    }).join('');
+    return `<tr>
+      <td class="num">${i+1}</td>
+      <td>${esc(p.nome)}${p.admin_pct_source==='exception'?' <span class="warn-pill">adm exceção</span>':''}</td>
+      <td>${catPill(p.categoria)}</td>
+      <td class="num">${money(p.fat_bruto)}</td>
+      <td class="num">${money(p.rateio)} <span class="soft">${pct(p.rateio_pct)}</span></td>
+      <td class="num">${money(p.taxa_adm)} <span class="soft">${String(p.admin_pct).replace('.', ',')}%</span></td>
+      <td class="num"><b>${money(p.contribuicao)}</b></td>
+      <td class="num">${pct(p.margem_pct)}</td>
+      <td class="num">${delta(p.delta_indice)}</td>
+      <td><span class="badge ${p.standing}">${p.standing}</span></td>
+      ${monthCells}
+    </tr>`;
+  }).join('');
+  const monthHeads = months.map(m => `<th class="num">${esc((c.month_labels||{})[m] || m.slice(5))}</th>`).join('');
+  return `<article class="card ${cls}">
+    <h3>${esc(c.unidade)} <span class="tag">contrib R$ ${money(c.contribuicao_total)}</span></h3>
+    <div class="kpis k4">
+      <div class="kpi"><div class="l">Fat bruto</div><div class="v sm">R$ ${money(c.fat_bruto_total)}</div></div>
+      <div class="kpi"><div class="l">Rateio</div><div class="v sm">R$ ${money(c.rateio_total)}</div></div>
+      <div class="kpi"><div class="l">Taxa adm (${String(c.admin_pct_default).replace('.', ',')}%)</div><div class="v sm">R$ ${money(c.taxa_adm_total)}</div></div>
+      <div class="kpi"><div class="l">Média contrib.</div><div class="v sm gold">R$ ${money(c.media_contribuicao)}</div></div>
+    </div>
+    <p class="section-label">Por profissional · acumulado jan–out + mês a mês · Δ vs média</p>
+    <div class="tablebox contrib-table"><table>
+      <thead><tr>
+        <th class="num">#</th><th>Nome</th><th>Cat</th>
+        <th class="num">Fat</th><th class="num">Rateio</th><th class="num">Taxa adm</th>
+        <th class="num">Contrib.</th><th class="num">Margem%</th><th class="num">Δ%</th><th>Standing</th>
+        ${monthHeads}
+      </tr></thead>
+      <tbody>${rows || '<tr><td colspan="20">Sem dados de contribuição.</td></tr>'}</tbody>
+    </table></div>
+    <p class="hint">${esc(c.coverage_note || '')} Contribuição = rateio + taxa adm. Acima/abaixo = vs média de contribuição da unidade (R$ ${money(c.media_contribuicao)}).</p>
+  </article>`;
+}
+
 /** Ranking anual ordenado só por faturamento bruto (sem Δ% / constância). */
 function fatRankBlock(u, cls){
   const ranked = [...(u.professionals||[])]
@@ -929,6 +983,23 @@ const fatRankPanels = unitPanels(
   'brasil'
 );
 
+function contribCompareStrip(){
+  if (!(isDiretor && contribBr && contribIg)) return '';
+  return `<div class="unit-compare" role="group" aria-label="Contribuição por unidade">
+    <div class="unit-chip br"><span class="u">Brasil · contribuição</span><span class="v">R$ ${money(contribBr.contribuicao_total)}</span><span class="s">média R$ ${money(contribBr.media_contribuicao)} · adm ${String(contribBr.admin_pct_default).replace('.', ',')}%</span></div>
+    <div class="unit-chip ig"><span class="u">Iguatemi · contribuição</span><span class="v">R$ ${money(contribIg.contribuicao_total)}</span><span class="s">média R$ ${money(contribIg.media_contribuicao)} · adm ${String(contribIg.admin_pct_default).replace('.', ',')}%</span></div>
+  </div>`;
+}
+
+const contribPanels = (isDiretor && contribBr && contribIg)
+  ? `${contribCompareStrip()}
+    ${unitToggle('contribuicao', 'brasil')}
+    <div class="unit-panels" data-scope="contribuicao">
+      <div data-unit-panel="brasil">${contribBlock(contribBr,'br')}</div>
+      <div data-unit-panel="iguatemi" hidden>${contribBlock(contribIg,'ig')}</div>
+    </div>`
+  : '';
+
 const searchUnitButtons = isDiretor
   ? `<button type="button" data-unit="brasil" class="active">Brasil</button>
         <button type="button" data-unit="iguatemi">Iguatemi</button>
@@ -977,6 +1048,13 @@ const slides = [
     html: `<h2>Ranking anual por faturamento</h2>
       <p class="sub">Waltter · Brasil e Iguatemi. Ordem só pelo fat bruto jan–out — sem Δ% / constância. Alterne a unidade no seletor.</p>
       ${fatRankPanels}`
+  }, {
+    id: 'contribuicao',
+    label: 'Contribuição',
+    fullLabel: 'Contribuição ao salão',
+    html: `<h2>Contribuição ao salão</h2>
+      <p class="sub">Waltter · o que cada profissional deixa para o salão: <b>rateio + taxa administrativa</b>. Acumulado jan–out, mês a mês, média geral e Δ%. Taxa adm padrão: Brasil 5% · Iguatemi 7% (exceções configuráveis).</p>
+      ${contribPanels}`
   }] : []),
   {
     id: 'pesquisar',
