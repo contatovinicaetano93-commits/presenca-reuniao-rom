@@ -1,0 +1,19 @@
+{
+  "description": "Taxa administrativa configurável por unidade. Avec 8123 traz admin_fee=0; usamos % padrão com exceções por nome canônico do painel.",
+  "periodo": "2026-01-01 a 2026-10-31",
+  "rule": "contribuicao_salao = rateio(house_share) + taxa_adm; taxa_adm = fat_bruto(charged) × admin_pct; card_fee não entra",
+  "defaults": {
+    "brasil": { "admin_pct": 5 },
+    "iguatemi": { "admin_pct": 7 }
+  },
+  "exceptions": {
+    "brasil": {},
+    "iguatemi": {}
+  },
+  "notes": [
+    "rateio REAL = salon_commissions_daily.professionals[].house_share no snapshot EOM (8123, a partir de set/2026)",
+    "rateio ESTIMADO nos meses sem 8123 = fat_bruto_mês × % rateio observada do profissional (ou mediana da unidade)",
+    "fat_bruto = charged (receita bruta antes da taxa de cartão); card_fee não entra",
+    "Preencha exceptions.<unidade>.\"NOME CANÔNICO\": {\"admin_pct\": N} para exceções"
+  ]
+}
