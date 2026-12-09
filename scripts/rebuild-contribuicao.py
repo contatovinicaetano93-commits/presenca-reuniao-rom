@@ -1,27 +1,30 @@
 #!/usr/bin/env python3
-"""Rebuild contribution margin (rateio + taxa adm) Jan–Oct for Brasil and Iguatemi.
+"""Rebuild contribution margin (rateio + taxa adm) YTD for Brasil and Iguatemi.
 
 Rateio real = house_share do 8123 (disponível a partir de set/2026).
 Meses sem 8123: rateio estimado = fat_bruto_mês × % rateio observada do profissional
 (média ponderada dos meses reais; fallback = mediana da unidade no último mês real).
 Taxa adm = fat_bruto × admin_pct (default BR 5% / IG 7%, com exceções).
+Período: jan/2026 até a data atual (mês corrente incluso; usa o último dia 8123 disponível).
 """
 from __future__ import annotations
 
+import calendar
 import json
 import os
 import re
 import statistics
 import unicodedata
 from collections import defaultdict
-from datetime import date
+from datetime import date, datetime, timezone
 from pathlib import Path
 
 import psycopg2
 
 ROOT = Path(__file__).resolve().parents[1]
 SD = ROOT / "server-data"
-MONTHS = [f"2026-{m:02d}" for m in range(1, 11)]
+TODAY = date.today()
+MONTHS = [f"2026-{m:02d}" for m in range(1, TODAY.month + 1)]
 MONTH_LABELS = {
     "2026-01": "Jan",
     "2026-02": "Fev",
@@ -33,6 +36,8 @@ MONTH_LABELS = {
     "2026-08": "Ago",
     "2026-09": "Set",
     "2026-10": "Out",
+    "2026-11": "Nov",
+    "2026-12": "Dez",
 }
 
 
@@ -141,17 +146,33 @@ def rebuild_unit(unit: str, url: str, panel: dict, config: dict):
     cur = conn.cursor()
     months_8123 = {}
     sources = {}
+    as_of_days: list[date] = []
     for m in MONTHS:
         day, raw = eom_commissions(cur, m)
         mapped = map_to_canon(raw, aliases, panel_names) if raw else {}
         months_8123[m] = mapped
+        partial = False
+        if day:
+            d = date.fromisoformat(day[:10])
+            as_of_days.append(d)
+            month_end = date(d.year, d.month, calendar.monthrange(d.year, d.month)[1])
+            partial = d < month_end
         sources[m] = {
             "day": day,
             "raw_names": len(raw or {}),
             "matched": len(mapped),
             "has_8123": bool(raw),
+            "partial_month": partial,
         }
     conn.close()
+    as_of = max(as_of_days) if as_of_days else TODAY
+    # Drop trailing months with zero Avec/panel coverage (e.g. Dez ainda sem sync).
+    active_months = []
+    for m in MONTHS:
+        if months_8123[m] or any((fat_meses_panel.get(n) or {}).get(m) for n in panel_names):
+            active_months.append(m)
+    if not active_months:
+        active_months = list(MONTHS)
 
     # unit fallback rateio % from real months
     unit_real_pcts = []
@@ -168,7 +189,7 @@ def rebuild_unit(unit: str, url: str, panel: dict, config: dict):
         # observed rateio pct from real 8123 months (charged-weighted)
         w_sum = 0.0
         w_pct = 0.0
-        for m in MONTHS:
+        for m in active_months:
             row = months_8123[m].get(nome)
             if not row or row["charged"] <= 0:
                 continue
@@ -183,7 +204,7 @@ def rebuild_unit(unit: str, url: str, panel: dict, config: dict):
         months_real = 0
         months_est = 0
 
-        for m in MONTHS:
+        for m in active_months:
             row = months_8123[m].get(nome)
             fat_panel = fat_meses_panel.get(nome, {}).get(m)
 
@@ -260,16 +281,27 @@ def rebuild_unit(unit: str, url: str, panel: dict, config: dict):
 
     pros_out.sort(key=lambda p: (-p["contribuicao"], p["nome"]))
 
+    periodo = f"2026-01-01 a {as_of.isoformat()}"
+    partial = [m for m, s in sources.items() if s.get("partial_month")]
+    partial_note = (
+        f" Corte Avec 8123 até {as_of.strftime('%d/%m/%Y')}"
+        + (f" (parcial em {', '.join(MONTH_LABELS[m] for m in partial)})." if partial else ".")
+        if as_of < TODAY
+        else "."
+    )
     return {
         "unidade": "Brasil" if unit == "brasil" else "Iguatemi",
         "unit_key": unit,
-        "periodo": "2026-01-01 a 2026-10-31",
+        "periodo": periodo,
+        "as_of": as_of.isoformat(),
+        "generated_for": TODAY.isoformat(),
         "admin_pct_default": ((config.get("defaults") or {}).get(unit) or {}).get("admin_pct"),
         "rule": config.get("rule"),
         "coverage_note": (
             "Rateio REAL nos meses com salon_commissions_daily (8123 house_share). "
             "Demais meses: rateio ESTIMADO pela % observada do profissional "
             "(ou mediana da unidade) × fat bruto do mês. Taxa adm sempre = fat × admin_pct."
+            + partial_note
         ),
         "n_professionals": len(pros_out),
         "fat_bruto_total": round(sum(p["fat_bruto"] for p in pros_out), 2),
@@ -280,9 +312,9 @@ def rebuild_unit(unit: str, url: str, panel: dict, config: dict):
         "acima": sum(1 for p in pros_out if p["standing"] == "acima"),
         "abaixo": sum(1 for p in pros_out if p["standing"] == "abaixo"),
         "unit_fallback_rateio_pct": round(100.0 * unit_fallback_pct, 1),
-        "months": MONTHS,
-        "month_labels": MONTH_LABELS,
-        "sources": sources,
+        "months": active_months,
+        "month_labels": {m: MONTH_LABELS[m] for m in active_months},
+        "sources": {m: sources[m] for m in active_months},
         "professionals": pros_out,
     }
 
@@ -322,20 +354,25 @@ def main():
     )
 
     meta = json.loads((SD / "meta.json").read_text())
+    as_of = max(br.get("as_of") or "", ig.get("as_of") or "") or TODAY.isoformat()
     meta["contribuicao_salao"] = {
-        "generated_at": "2026-12-08T22:30:00.000Z",
-        "periodo": "2026-01-01 a 2026-10-31",
+        "generated_at": datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z"),
+        "periodo": f"2026-01-01 a {as_of}",
+        "as_of": as_of,
+        "generated_for": TODAY.isoformat(),
         "formula": "contribuicao = rateio(house_share ou estimado) + charged × admin_pct",
         "admin_defaults": config.get("defaults"),
         "brasil": {
             "n": br["n_professionals"],
             "contribuicao_total": br["contribuicao_total"],
             "media": br["media_contribuicao"],
+            "as_of": br.get("as_of"),
         },
         "iguatemi": {
             "n": ig["n_professionals"],
             "contribuicao_total": ig["contribuicao_total"],
             "media": ig["media_contribuicao"],
+            "as_of": ig.get("as_of"),
         },
     }
     (SD / "meta.json").write_text(json.dumps(meta, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")

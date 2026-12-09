@@ -1,6 +1,6 @@
 {
   "description": "Taxa administrativa configurável por unidade. Avec 8123 traz admin_fee=0; usamos % padrão com exceções por nome canônico do painel.",
-  "periodo": "2026-01-01 a 2026-10-31",
+  "periodo": "2026-01-01 até a data atual (último dia Avec 8123 disponível)",
   "rule": "contribuicao_salao = rateio(house_share) + taxa_adm; taxa_adm = fat_bruto(charged) × admin_pct; card_fee não entra",
   "defaults": {
     "brasil": { "admin_pct": 5 },

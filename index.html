@@ -865,7 +865,11 @@ function contribBlock(c, cls){
       ${monthCells}
     </tr>`;
   }).join('');
-  const monthHeads = months.map(m => `<th class="num">${esc((c.month_labels||{})[m] || m.slice(5))}</th>`).join('');
+  const monthHeads = months.map(m => {
+    const label = (c.month_labels||{})[m] || m.slice(5);
+    const partial = c.sources && c.sources[m] && c.sources[m].partial_month;
+    return `<th class="num" title="${partial ? 'Mês parcial (último dia Avec disponível)' : ''}">${esc(label)}${partial?'*':''}</th>`;
+  }).join('');
   return `<article class="card ${cls}">
     <h3>${esc(c.unidade)} <span class="tag">contrib R$ ${money(c.contribuicao_total)}</span></h3>
     <div class="kpis k4">
@@ -874,7 +878,7 @@ function contribBlock(c, cls){
       <div class="kpi"><div class="l">Taxa adm (${String(c.admin_pct_default).replace('.', ',')}%)</div><div class="v sm">R$ ${money(c.taxa_adm_total)}</div></div>
       <div class="kpi"><div class="l">Média contrib.</div><div class="v sm gold">R$ ${money(c.media_contribuicao)}</div></div>
     </div>
-    <p class="section-label">Por profissional · acumulado jan–out + mês a mês · Δ vs média</p>
+    <p class="section-label">Por profissional · acumulado até ${esc(c.as_of || '')} + mês a mês · Δ vs média</p>
     <div class="tablebox contrib-table"><table>
       <thead><tr>
         <th class="num">#</th><th>Nome</th><th>Cat</th>
@@ -1053,7 +1057,7 @@ const slides = [
     label: 'Contribuição',
     fullLabel: 'Contribuição ao salão',
     html: `<h2>Contribuição ao salão</h2>
-      <p class="sub">Waltter · o que cada profissional deixa para o salão: <b>rateio + taxa administrativa</b>. Acumulado jan–out, mês a mês, média geral e Δ%. Taxa adm padrão: Brasil 5% · Iguatemi 7% (exceções configuráveis).</p>
+      <p class="sub">Waltter · o que cada profissional deixa para o salão: <b>rateio + taxa administrativa</b>. Acumulado jan → data atual (mês a mês), média geral e Δ%. Taxa adm padrão: Brasil 5% · Iguatemi 7% (exceções configuráveis).${contribBr && contribBr.as_of ? ` Dados Avec até <b>${esc(contribBr.as_of.split('-').reverse().join('/'))}</b>.` : ''}</p>
       ${contribPanels}`
   }] : []),
   {
