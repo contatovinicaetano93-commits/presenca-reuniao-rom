@@ -11,9 +11,10 @@
     "iguatemi": {}
   },
   "notes": [
-    "rateio REAL = salon_commissions_daily.professionals[].house_share no snapshot EOM (8123, a partir de set/2026)",
+    "fat bruto = 8123 charged EOM preferido; fallback P1 revenue EOM (MTD); aliases → max/mês",
+    "rateio REAL = salon_commissions_daily.house_share no snapshot EOM (8123, a partir de set/2026)",
     "rateio ESTIMADO nos meses sem 8123 = fat_bruto_mês × % rateio observada do profissional (ou mediana da unidade)",
-    "fat_bruto = charged (receita bruta antes da taxa de cartão); card_fee não entra",
+    "card_fee não entra; taxa_adm = fat × admin_pct",
     "Preencha exceptions.<unidade>.\"NOME CANÔNICO\": {\"admin_pct\": N} para exceções"
   ]
 }

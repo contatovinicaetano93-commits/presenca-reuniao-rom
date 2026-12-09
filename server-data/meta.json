@@ -463,11 +463,12 @@
     "rule": "Mesma regra: presença via aliases; fat mês = 8123 charged EOM senão P1 revenue; card_fee fora; aliases → max/mês"
   },
   "contribuicao_salao": {
-    "generated_at": "2026-12-09T18:40:44Z",
+    "generated_at": "2026-12-09T18:49:29Z",
     "periodo": "2026-01-01 a 2026-11-14",
     "as_of": "2026-11-14",
     "generated_for": "2026-12-09",
-    "formula": "contribuicao = rateio(house_share ou estimado) + charged × admin_pct",
+    "formula": "contribuicao = rateio(house_share ou estimado) + fat(8123|P1) × admin_pct",
+    "fat_source": "8123 charged EOM preferido; fallback P1 revenue EOM; aliases → max/mês",
     "admin_defaults": {
       "brasil": {
         "admin_pct": 5
@@ -478,15 +479,21 @@
     },
     "brasil": {
       "n": 65,
-      "contribuicao_total": 13242089.37,
-      "media": 203724.45,
-      "as_of": "2026-11-14"
+      "contribuicao_total": 14071107.55,
+      "media": 216478.58,
+      "as_of": "2026-11-14",
+      "fat_bruto_total": 27794959.55
     },
     "iguatemi": {
       "n": 62,
       "contribuicao_total": 15983863.11,
       "media": 257804.24,
-      "as_of": "2026-11-14"
+      "as_of": "2026-11-14",
+      "fat_bruto_total": 30784257.93
+    },
+    "panel_fat_patched": {
+      "brasil": 65,
+      "iguatemi": 62
     }
   }
 }
