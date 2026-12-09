@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """Rebuild contribution margin (rateio + taxa adm) YTD for Brasil and Iguatemi.
 
-Rateio real = house_share do 8123 (disponível a partir de set/2026).
-Meses sem 8123: rateio estimado = fat_bruto_mês × % rateio observada do profissional
-(média ponderada dos meses reais; fallback = mediana da unidade no último mês real).
-Taxa adm = fat_bruto × admin_pct (default BR 5% / IG 7%, com exceções).
-Período: jan/2026 até a data atual (mês corrente incluso; usa o último dia 8123 disponível).
+Fonte de fat bruto (por mês, EOM / último dia disponível):
+  1) salon_commissions_daily.charged (8123) — preferido
+  2) salon_p1_daily.revenue (MTD no último dia do mês)
+Aliases → max/mês (não soma), para não duplicar grafias Avec.
+Rateio: house_share 8123 quando existir; senão fat × % observada do profissional
+(ou mediana da unidade). Taxa adm = fat × admin_pct (BR 5% / IG 7%).
+Também corrige fat_meses / fat_bruto_jan_set no JSON do painel da unidade.
 """
 from __future__ import annotations
 
@@ -73,6 +75,16 @@ def admin_pct_for(config: dict, unit: str, nome: str) -> tuple[float, str]:
     return float(default if default is not None else 0), "default"
 
 
+def reverse_alias_map(aliases: dict[str, set[str]], panel_names: list[str]) -> dict[str, str]:
+    rev: dict[str, str] = {}
+    for canon, names in aliases.items():
+        for n in names:
+            rev[n] = canon
+    for n in panel_names:
+        rev.setdefault(norm(n), n)
+    return rev
+
+
 def eom_commissions(cur, year_month: str):
     cur.execute(
         """
@@ -108,25 +120,59 @@ def eom_commissions(cur, year_month: str):
     return str(day), by_name
 
 
-def map_to_canon(raw_by_name: dict[str, dict], aliases: dict[str, set[str]], panel_names: list[str]):
-    rev: dict[str, str] = {}
-    for canon, names in aliases.items():
-        for n in names:
-            rev[n] = canon
-    for n in panel_names:
-        rev.setdefault(norm(n), n)
+def eom_p1_revenue(cur, year_month: str):
+    cur.execute(
+        """
+        SELECT day, professionals
+        FROM salon_p1_daily
+        WHERE to_char(day, 'YYYY-MM') = %s
+        ORDER BY day DESC
+        LIMIT 1
+        """,
+        (year_month,),
+    )
+    row = cur.fetchone()
+    if not row:
+        return None, {}
+    day, pros = row
+    by_name: dict[str, float] = {}
+    for p in pros or []:
+        name = norm(p.get("name") or "")
+        if not name:
+            continue
+        try:
+            rev = float(p.get("revenue") or 0)
+        except (TypeError, ValueError):
+            continue
+        prev = by_name.get(name)
+        if prev is None or rev >= prev:
+            by_name[name] = rev
+    return str(day), by_name
 
+
+def map_numeric_to_canon(raw_by_name: dict[str, float], rev: dict[str, str]) -> dict[str, float]:
+    """Aliases → max/mês."""
+    by_canon: dict[str, float] = {}
+    for raw, val in raw_by_name.items():
+        canon = rev.get(raw)
+        if canon is None:
+            continue
+        prev = by_canon.get(canon)
+        if prev is None or val > prev:
+            by_canon[canon] = val
+    return by_canon
+
+
+def map_commissions_to_canon(raw_by_name: dict[str, dict], rev: dict[str, str]) -> dict[str, dict]:
     by_canon: dict[str, list[dict]] = defaultdict(list)
     for raw, vals in raw_by_name.items():
         canon = rev.get(raw)
         if canon is None:
             continue
         by_canon[canon].append(vals)
-
     out = {}
     for canon, rows in by_canon.items():
-        best = max(rows, key=lambda r: r["charged"])
-        out[canon] = best
+        out[canon] = max(rows, key=lambda r: r["charged"])
     return out
 
 
@@ -136,21 +182,26 @@ def rebuild_unit(unit: str, url: str, panel: dict, config: dict):
     for n in panel_names:
         aliases.setdefault(n, {norm(n)})
         aliases[n] = set(aliases[n]) | {norm(n)}
+    rev = reverse_alias_map(aliases, panel_names)
 
     cat_by_name = {p["nome"]: p.get("categoria") for p in panel["professionals"]}
-    fat_meses_panel = {
-        p["nome"]: (p.get("fat_meses") or {}) for p in panel["professionals"]
-    }
 
     conn = psycopg2.connect(url)
     cur = conn.cursor()
-    months_8123 = {}
-    sources = {}
+    months_8123: dict[str, dict] = {}
+    months_p1: dict[str, dict[str, float]] = {}
+    sources: dict[str, dict] = {}
     as_of_days: list[date] = []
+
     for m in MONTHS:
-        day, raw = eom_commissions(cur, m)
-        mapped = map_to_canon(raw, aliases, panel_names) if raw else {}
-        months_8123[m] = mapped
+        day_8123, raw_8123 = eom_commissions(cur, m)
+        day_p1, raw_p1 = eom_p1_revenue(cur, m)
+        mapped_8123 = map_commissions_to_canon(raw_8123, rev) if raw_8123 else {}
+        mapped_p1 = map_numeric_to_canon(raw_p1, rev) if raw_p1 else {}
+        months_8123[m] = mapped_8123
+        months_p1[m] = mapped_p1
+
+        day = day_8123 or day_p1
         partial = False
         if day:
             d = date.fromisoformat(day[:10])
@@ -159,34 +210,37 @@ def rebuild_unit(unit: str, url: str, panel: dict, config: dict):
             partial = d < month_end
         sources[m] = {
             "day": day,
-            "raw_names": len(raw or {}),
-            "matched": len(mapped),
-            "has_8123": bool(raw),
+            "day_8123": day_8123,
+            "day_p1": day_p1,
+            "raw_names_8123": len(raw_8123 or {}),
+            "raw_names_p1": len(raw_p1 or {}),
+            "matched_8123": len(mapped_8123),
+            "matched_p1": len(mapped_p1),
+            "has_8123": bool(raw_8123),
+            "has_p1": bool(raw_p1),
             "partial_month": partial,
         }
     conn.close()
+
     as_of = max(as_of_days) if as_of_days else TODAY
-    # Drop trailing months with zero Avec/panel coverage (e.g. Dez ainda sem sync).
-    active_months = []
-    for m in MONTHS:
-        if months_8123[m] or any((fat_meses_panel.get(n) or {}).get(m) for n in panel_names):
-            active_months.append(m)
+    active_months = [m for m in MONTHS if months_8123[m] or months_p1[m]]
     if not active_months:
         active_months = list(MONTHS)
 
-    # unit fallback rateio % from real months
     unit_real_pcts = []
-    for m, mapped in months_8123.items():
+    for mapped in months_8123.values():
         for row in mapped.values():
             if row["charged"] > 0 and row["house_share"] >= 0:
                 unit_real_pcts.append(row["house_share"] / row["charged"])
     unit_fallback_pct = statistics.median(unit_real_pcts) if unit_real_pcts else 0.45
 
+    # Corrected monthly fat for panel write-back (8123 charged else P1).
+    corrected_fat: dict[str, dict[str, float]] = {n: {} for n in panel_names}
+
     pros_out = []
     for nome in panel_names:
         admin_pct, admin_src = admin_pct_for(config, unit, nome)
 
-        # observed rateio pct from real 8123 months (charged-weighted)
         w_sum = 0.0
         w_pct = 0.0
         for m in active_months:
@@ -206,21 +260,24 @@ def rebuild_unit(unit: str, url: str, panel: dict, config: dict):
 
         for m in active_months:
             row = months_8123[m].get(nome)
-            fat_panel = fat_meses_panel.get(nome, {}).get(m)
+            p1_fat = months_p1[m].get(nome)
 
             if row and row["charged"] > 0:
                 charged = round(row["charged"], 2)
                 house = round(row["house_share"], 2)
                 source = "real"
+                fat_source = "8123"
                 months_real += 1
-            elif fat_panel is not None and float(fat_panel) > 0:
-                charged = round(float(fat_panel), 2)
+            elif p1_fat is not None and float(p1_fat) > 0:
+                charged = round(float(p1_fat), 2)
                 house = round(charged * rateio_pct_ref, 2)
                 source = "estimado"
+                fat_source = "p1"
                 months_est += 1
             else:
                 continue
 
+            corrected_fat[nome][m] = charged
             adm = round(charged * (admin_pct / 100.0), 2)
             cont = round(house + adm, 2)
             margem = round(100.0 * cont / charged, 1) if charged > 0 else None
@@ -234,6 +291,7 @@ def rebuild_unit(unit: str, url: str, panel: dict, config: dict):
                 "margem_pct": margem,
                 "rateio_pct": rateio_pct,
                 "rateio_source": source,
+                "fat_source": fat_source,
             }
             fat += charged
             rateio += house
@@ -282,14 +340,15 @@ def rebuild_unit(unit: str, url: str, panel: dict, config: dict):
     pros_out.sort(key=lambda p: (-p["contribuicao"], p["nome"]))
 
     periodo = f"2026-01-01 a {as_of.isoformat()}"
-    partial = [m for m, s in sources.items() if s.get("partial_month")]
+    partial = [m for m, s in sources.items() if m in active_months and s.get("partial_month")]
     partial_note = (
-        f" Corte Avec 8123 até {as_of.strftime('%d/%m/%Y')}"
+        f" Corte Avec até {as_of.strftime('%d/%m/%Y')}"
         + (f" (parcial em {', '.join(MONTH_LABELS[m] for m in partial)})." if partial else ".")
         if as_of < TODAY
         else "."
     )
-    return {
+
+    payload = {
         "unidade": "Brasil" if unit == "brasil" else "Iguatemi",
         "unit_key": unit,
         "periodo": periodo,
@@ -298,9 +357,9 @@ def rebuild_unit(unit: str, url: str, panel: dict, config: dict):
         "admin_pct_default": ((config.get("defaults") or {}).get(unit) or {}).get("admin_pct"),
         "rule": config.get("rule"),
         "coverage_note": (
-            "Rateio REAL nos meses com salon_commissions_daily (8123 house_share). "
-            "Demais meses: rateio ESTIMADO pela % observada do profissional "
-            "(ou mediana da unidade) × fat bruto do mês. Taxa adm sempre = fat × admin_pct."
+            "Fat: 8123 charged (EOM) senão P1 revenue (MTD EOM). "
+            "Rateio REAL com house_share 8123; senão ESTIMADO (% observada × fat). "
+            "Aliases → max/mês. Taxa adm = fat × admin_pct."
             + partial_note
         ),
         "n_professionals": len(pros_out),
@@ -317,15 +376,62 @@ def rebuild_unit(unit: str, url: str, panel: dict, config: dict):
         "sources": {m: sources[m] for m in active_months},
         "professionals": pros_out,
     }
+    return payload, corrected_fat, active_months
+
+
+def patch_panel_fat(panel_path: Path, corrected_fat: dict[str, dict[str, float]], active_months: list[str]):
+    """Align panel fat_meses with Avec (8123 else P1) so Ranking/Financeiro batem com Contribuição."""
+    panel = json.loads(panel_path.read_text())
+    changed = []
+    for p in panel["professionals"]:
+        nome = p["nome"]
+        new_months = corrected_fat.get(nome) or {}
+        if not new_months:
+            continue
+        old = dict(p.get("fat_meses") or {})
+        merged = {m: float(old.get(m) or 0) for m in active_months}
+        for m, v in new_months.items():
+            merged[m] = float(v)
+        # keep only active months in order
+        fat_meses = {m: round(merged[m], 2) for m in active_months if merged.get(m)}
+        # include explicit zeros? prefer omit zero months that never had data; keep months with value
+        fat_meses = {m: round(merged.get(m, 0.0), 2) for m in active_months}
+        new_total = round(sum(v for v in fat_meses.values() if v), 2)
+        old_total = p.get("fat_bruto_jan_set")
+        if fat_meses != old or abs(float(old_total or 0) - new_total) > 0.01:
+            p["fat_meses"] = fat_meses
+            p["fat_bruto_jan_set"] = new_total if new_total > 0 else None
+            if new_total > 0 and p.get("dias_trabalhados"):
+                p["media_dia_trabalhado"] = round(new_total / p["dias_trabalhados"], 2)
+            if new_total > 0 and p.get("dias_abertos_salao"):
+                p["media_dia_salao"] = round(new_total / p["dias_abertos_salao"], 2)
+            changed.append((nome, old_total, new_total))
+    if changed:
+        # refresh unit fat total / by_category fat
+        fat_total = round(
+            sum(float(p.get("fat_bruto_jan_set") or 0) for p in panel["professionals"]), 2
+        )
+        panel["fat_total_jan_set"] = fat_total
+        by_cat = panel.get("by_category") or {}
+        for cat, block in by_cat.items():
+            cat_pros = [p for p in panel["professionals"] if p.get("categoria") == cat]
+            block["fat_bruto_jan_set"] = round(
+                sum(float(p.get("fat_bruto_jan_set") or 0) for p in cat_pros), 2
+            )
+            block["n_com_fat"] = sum(1 for p in cat_pros if p.get("fat_bruto_jan_set"))
+        panel_path.write_text(json.dumps(panel, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    return changed
 
 
 def main():
     config = json.loads((SD / "contrib-config.json").read_text())
-    br_panel = json.loads((SD / "brasil.json").read_text())
-    ig_panel = json.loads((SD / "iguatemi.json").read_text())
+    br_path = SD / "brasil.json"
+    ig_path = SD / "iguatemi.json"
+    br_panel = json.loads(br_path.read_text())
+    ig_panel = json.loads(ig_path.read_text())
 
     print("Building Brasil contribution…")
-    br = rebuild_unit("brasil", os.environ["BR_URL"], br_panel, config)
+    br, br_fat, br_months = rebuild_unit("brasil", os.environ["BR_URL"], br_panel, config)
     print(
         "  n", br["n_professionals"],
         "fat", br["fat_bruto_total"],
@@ -334,9 +440,18 @@ def main():
         "contrib", br["contribuicao_total"],
         "media", br["media_contribuicao"],
     )
+    alan = next((p for p in br["professionals"] if "ALAN FERN" in p["nome"].upper()), None)
+    if alan:
+        print(
+            "  ALAN rank",
+            next(i for i, p in enumerate(br["professionals"], 1) if p["nome"] == alan["nome"]),
+            "fat", alan["fat_bruto"],
+            "contrib", alan["contribuicao"],
+            "meses", alan["meses_com_dado"],
+        )
 
     print("Building Iguatemi contribution…")
-    ig = rebuild_unit("iguatemi", os.environ["IG_URL"], ig_panel, config)
+    ig, ig_fat, ig_months = rebuild_unit("iguatemi", os.environ["IG_URL"], ig_panel, config)
     print(
         "  n", ig["n_professionals"],
         "fat", ig["fat_bruto_total"],
@@ -353,6 +468,12 @@ def main():
         json.dumps(ig, ensure_ascii=False, separators=(",", ":")), encoding="utf-8"
     )
 
+    br_changed = patch_panel_fat(br_path, br_fat, br_months)
+    ig_changed = patch_panel_fat(ig_path, ig_fat, ig_months)
+    print(f"Patched panel fat: Brasil {len(br_changed)} · Iguatemi {len(ig_changed)}")
+    for nome, old, new in br_changed[:8]:
+        print(f"  BR {nome}: {old} → {new}")
+
     meta = json.loads((SD / "meta.json").read_text())
     as_of = max(br.get("as_of") or "", ig.get("as_of") or "") or TODAY.isoformat()
     meta["contribuicao_salao"] = {
@@ -360,23 +481,30 @@ def main():
         "periodo": f"2026-01-01 a {as_of}",
         "as_of": as_of,
         "generated_for": TODAY.isoformat(),
-        "formula": "contribuicao = rateio(house_share ou estimado) + charged × admin_pct",
+        "formula": "contribuicao = rateio(house_share ou estimado) + fat(8123|P1) × admin_pct",
+        "fat_source": "8123 charged EOM preferido; fallback P1 revenue EOM; aliases → max/mês",
         "admin_defaults": config.get("defaults"),
         "brasil": {
             "n": br["n_professionals"],
             "contribuicao_total": br["contribuicao_total"],
             "media": br["media_contribuicao"],
             "as_of": br.get("as_of"),
+            "fat_bruto_total": br["fat_bruto_total"],
         },
         "iguatemi": {
             "n": ig["n_professionals"],
             "contribuicao_total": ig["contribuicao_total"],
             "media": ig["media_contribuicao"],
             "as_of": ig.get("as_of"),
+            "fat_bruto_total": ig["fat_bruto_total"],
+        },
+        "panel_fat_patched": {
+            "brasil": len(br_changed),
+            "iguatemi": len(ig_changed),
         },
     }
     (SD / "meta.json").write_text(json.dumps(meta, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    print("Wrote contribuicao-*.json + meta")
+    print("Wrote contribuicao-*.json + panel fat + meta")
 
 
 if __name__ == "__main__":
