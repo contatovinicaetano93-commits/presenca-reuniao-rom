@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-10T15:53:17Z",
+  "generated_at": "2026-12-10T16:12:17Z",
   "periodo": "2026-01-01 a 2026-12-01",
   "recorte": "Cabeleireiros + Manicure + Maquiadora",
   "match": "occupancyMergeKey + namesLooselyMatch (match-pro) + curated nicknames",
@@ -25,7 +25,7 @@
   },
   "rs_dia_fix": "UI calcula R$/dia = fat÷dias na hora; Fernanda Gomes (Brasil) media_dia corrigida 3355→559",
   "fat_mensal": {
-    "source": "salon_commissions_daily.charged preferido; fallback salon_p1_daily.revenue (último dia do mês = MTD)",
+    "source": "salon_commissions_daily.charged se EOM completo; senão salon_director_0021_months.revenue; senão salon_p1_daily.revenue (MTD EOM)",
     "card_fee": "campo separado no 8123; NÃO entra no fat mostrado",
     "rateio": "removido da UI mês a mês quando há snapshot real",
     "celia_ago_2026": {
@@ -33,7 +33,9 @@
       "agora_p1": 45604,
       "rs_dia_antes": 1719,
       "rs_dia_agora": 1824.16
-    }
+    },
+    "as_of_fat": "2026-12-02",
+    "target": "ontem (date.today()-1d); bloqueado se Avec/0021 não sincronizaram"
   },
   "consistency_fix_2026-11-05": {
     "from": "audit consistência painel",
@@ -458,18 +460,18 @@
     "iguatemi_open_days_period": 334,
     "brasil_open_oct": 26,
     "iguatemi_open_oct": 31,
-    "brasil_fat_total": 27794959.55,
-    "iguatemi_fat_total": 30784257.93,
+    "brasil_fat_total": 29158663.35,
+    "iguatemi_fat_total": 32146490.19,
     "rule": "Mesma regra: presença via aliases; fat mês = 8123 charged EOM senão P1 revenue; card_fee fora; aliases → max/mês",
     "superseded_by": "panel_rebuild"
   },
   "contribuicao_salao": {
-    "generated_at": "2026-12-10T15:53:18Z",
-    "periodo": "2026-01-01 a 2026-11-14",
-    "as_of": "2026-11-14",
+    "generated_at": "2026-12-10T16:12:18Z",
+    "periodo": "2026-01-01 a 2026-12-02",
+    "as_of": "2026-12-02",
     "generated_for": "2026-12-10",
-    "formula": "contribuicao = rateio(house_share ou estimado) + fat(8123|P1) × admin_pct",
-    "fat_source": "8123 charged EOM preferido; fallback P1 revenue EOM; aliases → max/mês",
+    "formula": "contribuicao = rateio(house_share ou estimado) + fat(8123|0021|P1) × admin_pct",
+    "fat_source": "8123 EOM completo; senão 0021 mensal/MTD; senão P1 EOM; aliases → max/mês",
     "admin_defaults": {
       "brasil": {
         "admin_pct": 5
@@ -480,35 +482,35 @@
     },
     "brasil": {
       "n": 65,
-      "contribuicao_total": 14071107.55,
-      "media": 216478.58,
-      "as_of": "2026-11-14",
-      "fat_bruto_total": 27794959.55
+      "contribuicao_total": 14805751.49,
+      "media": 227780.79,
+      "as_of": "2026-12-02",
+      "fat_bruto_total": 29158663.35
     },
     "iguatemi": {
       "n": 62,
-      "contribuicao_total": 15983863.11,
-      "media": 257804.24,
-      "as_of": "2026-11-14",
-      "fat_bruto_total": 30784257.93
+      "contribuicao_total": 16698337.33,
+      "media": 269328.02,
+      "as_of": "2026-12-02",
+      "fat_bruto_total": 32146490.19
     },
     "panel_fat_patched": {
-      "brasil": 65,
-      "iguatemi": 62
+      "brasil": 0,
+      "iguatemi": 0
     }
   },
   "periodo_presenca": "2026-01-01 a 2026-12-01",
-  "periodo_fat": "2026-01-01 a 2026-11-14",
+  "periodo_fat": "2026-01-01 a 2026-12-02",
   "as_of_presenca": "2026-12-01",
-  "as_of_fat": "2026-11-14",
+  "as_of_fat": "2026-12-02",
   "periodo_label": "jan–dez/2026",
   "open_days_rule": "Brasil abre terça a sábado. Dom/seg com visita esporádica no Avec são ignorados.",
   "panel_rebuild": {
-    "generated_at": "2026-12-10T15:53:17Z",
+    "generated_at": "2026-12-10T16:12:17Z",
     "brasil": {
       "period_start": "2026-01-01",
       "period_end_presenca": "2026-12-01",
-      "as_of_fat": "2026-11-14",
+      "as_of_fat": "2026-12-02",
       "salon_open_days": 231,
       "open_by_month": {
         "2026-01": 20,
@@ -532,83 +534,131 @@
         "2026-01": {
           "day_8123": null,
           "day_p1": "2026-01-31",
+          "synced_0021": "2026-08-31 11:26:59.039000+00:00",
           "has_8123": false,
-          "has_p1": true
+          "has_p1": true,
+          "has_0021": true,
+          "chosen": "0021",
+          "8123_complete_month": false
         },
         "2026-02": {
           "day_8123": null,
           "day_p1": "2026-02-28",
+          "synced_0021": "2026-09-30 11:26:20.878000+00:00",
           "has_8123": false,
-          "has_p1": true
+          "has_p1": true,
+          "has_0021": true,
+          "chosen": "0021",
+          "8123_complete_month": false
         },
         "2026-03": {
           "day_8123": null,
           "day_p1": "2026-03-31",
+          "synced_0021": "2026-10-30 13:16:49.748031+00:00",
           "has_8123": false,
-          "has_p1": true
+          "has_p1": true,
+          "has_0021": true,
+          "chosen": "0021",
+          "8123_complete_month": false
         },
         "2026-04": {
           "day_8123": null,
           "day_p1": "2026-04-30",
+          "synced_0021": "2026-11-13 13:16:59.845508+00:00",
           "has_8123": false,
-          "has_p1": true
+          "has_p1": true,
+          "has_0021": true,
+          "chosen": "0021",
+          "8123_complete_month": false
         },
         "2026-05": {
           "day_8123": null,
           "day_p1": "2026-05-31",
+          "synced_0021": "2026-12-02 13:16:45.353896+00:00",
           "has_8123": false,
-          "has_p1": true
+          "has_p1": true,
+          "has_0021": true,
+          "chosen": "0021",
+          "8123_complete_month": false
         },
         "2026-06": {
           "day_8123": null,
           "day_p1": "2026-06-30",
+          "synced_0021": "2026-12-02 13:16:31.031656+00:00",
           "has_8123": false,
-          "has_p1": true
+          "has_p1": true,
+          "has_0021": true,
+          "chosen": "0021",
+          "8123_complete_month": false
         },
         "2026-07": {
           "day_8123": null,
           "day_p1": "2026-07-31",
+          "synced_0021": "2026-12-02 13:16:17.705106+00:00",
           "has_8123": false,
-          "has_p1": true
+          "has_p1": true,
+          "has_0021": true,
+          "chosen": "0021",
+          "8123_complete_month": false
         },
         "2026-08": {
           "day_8123": null,
           "day_p1": "2026-08-31",
+          "synced_0021": "2026-12-02 13:16:03.206217+00:00",
           "has_8123": false,
-          "has_p1": true
+          "has_p1": true,
+          "has_0021": true,
+          "chosen": "0021",
+          "8123_complete_month": false
         },
         "2026-09": {
           "day_8123": "2026-09-30",
           "day_p1": "2026-09-30",
+          "synced_0021": "2026-12-02 13:15:49.280778+00:00",
           "has_8123": true,
-          "has_p1": true
+          "has_p1": true,
+          "has_0021": true,
+          "chosen": "8123",
+          "8123_complete_month": true
         },
         "2026-10": {
           "day_8123": "2026-10-31",
           "day_p1": "2026-10-31",
+          "synced_0021": "2026-12-02 13:15:37.330074+00:00",
           "has_8123": true,
-          "has_p1": true
+          "has_p1": true,
+          "has_0021": true,
+          "chosen": "8123",
+          "8123_complete_month": true
         },
         "2026-11": {
           "day_8123": "2026-11-14",
           "day_p1": "2026-11-14",
+          "synced_0021": "2026-12-02 13:15:24.723527+00:00",
           "has_8123": true,
-          "has_p1": true
+          "has_p1": true,
+          "has_0021": true,
+          "chosen": "0021",
+          "8123_complete_month": false
         },
         "2026-12": {
           "day_8123": null,
           "day_p1": null,
+          "synced_0021": "2026-12-02 13:15:18.396295+00:00",
           "has_8123": false,
-          "has_p1": false
+          "has_p1": false,
+          "has_0021": true,
+          "chosen": "0021",
+          "8123_complete_month": false
         }
       },
       "n_professionals": 66,
-      "fat_total": 27794959.55
+      "fat_total": 29158663.35
     },
     "iguatemi": {
       "period_start": "2026-01-01",
       "period_end_presenca": "2026-12-01",
-      "as_of_fat": "2026-11-14",
+      "as_of_fat": "2026-12-02",
       "salon_open_days": 334,
       "open_by_month": {
         "2026-01": 30,
@@ -630,85 +680,134 @@
         "2026-01": {
           "day_8123": null,
           "day_p1": "2026-01-31",
+          "synced_0021": "2026-08-31 11:36:32.389000+00:00",
           "has_8123": false,
-          "has_p1": true
+          "has_p1": true,
+          "has_0021": true,
+          "chosen": "0021",
+          "8123_complete_month": false
         },
         "2026-02": {
           "day_8123": null,
           "day_p1": "2026-02-28",
+          "synced_0021": "2026-09-30 11:37:04.660000+00:00",
           "has_8123": false,
-          "has_p1": true
+          "has_p1": true,
+          "has_0021": true,
+          "chosen": "0021",
+          "8123_complete_month": false
         },
         "2026-03": {
           "day_8123": null,
           "day_p1": "2026-03-31",
+          "synced_0021": "2026-10-30 13:32:05.645029+00:00",
           "has_8123": false,
-          "has_p1": true
+          "has_p1": true,
+          "has_0021": true,
+          "chosen": "0021",
+          "8123_complete_month": false
         },
         "2026-04": {
           "day_8123": null,
           "day_p1": "2026-04-30",
+          "synced_0021": "2026-11-13 13:32:13.865002+00:00",
           "has_8123": false,
-          "has_p1": true
+          "has_p1": true,
+          "has_0021": true,
+          "chosen": "0021",
+          "8123_complete_month": false
         },
         "2026-05": {
           "day_8123": null,
           "day_p1": "2026-05-31",
+          "synced_0021": "2026-12-02 13:31:53.820651+00:00",
           "has_8123": false,
-          "has_p1": true
+          "has_p1": true,
+          "has_0021": true,
+          "chosen": "0021",
+          "8123_complete_month": false
         },
         "2026-06": {
           "day_8123": null,
           "day_p1": "2026-06-30",
+          "synced_0021": "2026-12-02 13:31:40.902590+00:00",
           "has_8123": false,
-          "has_p1": true
+          "has_p1": true,
+          "has_0021": true,
+          "chosen": "0021",
+          "8123_complete_month": false
         },
         "2026-07": {
           "day_8123": null,
           "day_p1": "2026-07-31",
+          "synced_0021": "2026-12-02 13:31:28.487699+00:00",
           "has_8123": false,
-          "has_p1": true
+          "has_p1": true,
+          "has_0021": true,
+          "chosen": "0021",
+          "8123_complete_month": false
         },
         "2026-08": {
           "day_8123": null,
           "day_p1": "2026-08-31",
+          "synced_0021": "2026-12-02 13:31:15.907508+00:00",
           "has_8123": false,
-          "has_p1": true
+          "has_p1": true,
+          "has_0021": true,
+          "chosen": "0021",
+          "8123_complete_month": false
         },
         "2026-09": {
           "day_8123": "2026-09-30",
           "day_p1": "2026-09-30",
+          "synced_0021": "2026-12-02 13:31:03.178762+00:00",
           "has_8123": true,
-          "has_p1": true
+          "has_p1": true,
+          "has_0021": true,
+          "chosen": "8123",
+          "8123_complete_month": true
         },
         "2026-10": {
           "day_8123": "2026-10-31",
           "day_p1": "2026-10-31",
+          "synced_0021": "2026-12-02 13:30:52.189909+00:00",
           "has_8123": true,
-          "has_p1": true
+          "has_p1": true,
+          "has_0021": true,
+          "chosen": "8123",
+          "8123_complete_month": true
         },
         "2026-11": {
           "day_8123": "2026-11-14",
           "day_p1": "2026-11-14",
+          "synced_0021": "2026-12-02 13:30:40.916440+00:00",
           "has_8123": true,
-          "has_p1": true
+          "has_p1": true,
+          "has_0021": true,
+          "chosen": "0021",
+          "8123_complete_month": false
         },
         "2026-12": {
           "day_8123": null,
           "day_p1": null,
+          "synced_0021": "2026-12-02 13:30:33.672779+00:00",
           "has_8123": false,
-          "has_p1": false
+          "has_p1": false,
+          "has_0021": true,
+          "chosen": "0021",
+          "8123_complete_month": false
         }
       },
       "n_professionals": 63,
-      "fat_total": 30784257.93
+      "fat_total": 32146490.19
     },
     "notes": [
       "Brasil fecha domingo e segunda; visitas nesses dias são ignoradas.",
       "Exceção BR 2026-11-20 (feriado Consciência Negra — abriu; já é sexta).",
       "Iguatemi abre todos os dias.",
       "Out/2026 Brasil ≈ 23 (terça–sábado; segundas com visita residual fora).",
-      "Fat pode ter corte anterior à presença se 8123/P1 atrasarem."
+      "Fat: 8123 EOM completo → senão 0021 mensal/MTD → senão P1.",
+      "Alvo fat = ontem; as_of_fat = último dado real (0021 sync se Avec 8123/P1 parados)."
     ]
   },
   "open_days_config": {
