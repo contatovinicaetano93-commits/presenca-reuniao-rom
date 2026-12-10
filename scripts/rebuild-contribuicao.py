@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """Rebuild contribution margin (rateio + taxa adm) YTD for Brasil and Iguatemi.
 
-Fonte de fat bruto (por mês, EOM / último dia disponível):
-  1) salon_commissions_daily.charged (8123) — preferido
-  2) salon_p1_daily.revenue (MTD no último dia do mês)
+Fonte de fat bruto (por mês):
+  1) salon_commissions_daily.charged (8123) — só se snapshot for EOM (mês completo)
+  2) salon_director_0021_months.revenue (mensal / MTD)
+  3) salon_p1_daily.revenue (MTD no último dia do mês)
 Aliases → max/mês (não soma), para não duplicar grafias Avec.
-Rateio: house_share 8123 quando existir; senão fat × % observada do profissional
-(ou mediana da unidade). Taxa adm = fat × admin_pct (BR 5% / IG 7%).
+Rateio: house_share 8123 quando o mês for 8123 completo; senão fat × % observada
+do profissional (ou mediana da unidade). Taxa adm = fat × admin_pct (BR 5% / IG 7%).
 Também corrige fat_meses / fat_bruto_jan_set no JSON do painel da unidade.
 """
 from __future__ import annotations
@@ -18,7 +19,7 @@ import re
 import statistics
 import unicodedata
 from collections import defaultdict
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import psycopg2
@@ -26,7 +27,8 @@ import psycopg2
 ROOT = Path(__file__).resolve().parents[1]
 SD = ROOT / "server-data"
 TODAY = date.today()
-MONTHS = [f"2026-{m:02d}" for m in range(1, TODAY.month + 1)]
+YESTERDAY = TODAY - timedelta(days=1)
+MONTHS = [f"2026-{m:02d}" for m in range(1, max(TODAY.month, YESTERDAY.month) + 1)]
 MONTH_LABELS = {
     "2026-01": "Jan",
     "2026-02": "Fev",
@@ -150,6 +152,41 @@ def eom_p1_revenue(cur, year_month: str):
     return str(day), by_name
 
 
+def month_0021_revenue(cur, year_month: str):
+    cur.execute(
+        """
+        SELECT synced_at, professionals
+        FROM salon_director_0021_months
+        WHERE month = %s
+        """,
+        (year_month,),
+    )
+    row = cur.fetchone()
+    if not row:
+        return None, {}
+    synced_at, pros = row
+    if isinstance(pros, str):
+        pros = json.loads(pros)
+    by_name: dict[str, float] = {}
+    for p in pros or []:
+        name = norm(p.get("name") or "")
+        if not name:
+            continue
+        try:
+            rev = float(p.get("revenue") or 0)
+        except (TypeError, ValueError):
+            continue
+        prev = by_name.get(name)
+        if prev is None or rev >= prev:
+            by_name[name] = rev
+    return synced_at, by_name
+
+
+def month_end_date(year_month: str) -> date:
+    y, m = map(int, year_month.split("-"))
+    return date(y, m, calendar.monthrange(y, m)[1])
+
+
 def map_numeric_to_canon(raw_by_name: dict[str, float], rev: dict[str, str]) -> dict[str, float]:
     """Aliases → max/mês."""
     by_canon: dict[str, float] = {}
@@ -190,51 +227,94 @@ def rebuild_unit(unit: str, url: str, panel: dict, config: dict):
     cur = conn.cursor()
     months_8123: dict[str, dict] = {}
     months_p1: dict[str, dict[str, float]] = {}
+    months_0021: dict[str, dict[str, float]] = {}
+    use_8123_month: dict[str, bool] = {}
+    chosen_source: dict[str, str | None] = {}
     sources: dict[str, dict] = {}
     as_of_days: list[date] = []
 
     for m in MONTHS:
         day_8123, raw_8123 = eom_commissions(cur, m)
         day_p1, raw_p1 = eom_p1_revenue(cur, m)
+        synced_0021, raw_0021 = month_0021_revenue(cur, m)
         mapped_8123 = map_commissions_to_canon(raw_8123, rev) if raw_8123 else {}
         mapped_p1 = map_numeric_to_canon(raw_p1, rev) if raw_p1 else {}
+        mapped_0021 = map_numeric_to_canon(raw_0021, rev) if raw_0021 else {}
         months_8123[m] = mapped_8123
         months_p1[m] = mapped_p1
+        months_0021[m] = mapped_0021
 
-        day = day_8123 or day_p1
+        d8123 = date.fromisoformat(day_8123[:10]) if day_8123 else None
+        complete_8123 = bool(mapped_8123) and d8123 is not None and d8123 >= month_end_date(m)
+        use_8123_month[m] = complete_8123
+
+        chosen = None
+        if complete_8123:
+            chosen = "8123"
+            as_of_days.append(d8123)
+        elif mapped_0021:
+            chosen = "0021"
+            if synced_0021 is not None:
+                as_of_days.append(
+                    synced_0021.date()
+                    if hasattr(synced_0021, "date")
+                    else date.fromisoformat(str(synced_0021)[:10])
+                )
+        elif mapped_p1:
+            chosen = "p1"
+            if day_p1:
+                as_of_days.append(date.fromisoformat(day_p1[:10]))
+        chosen_source[m] = chosen
+
         partial = False
-        if day:
-            d = date.fromisoformat(day[:10])
-            as_of_days.append(d)
-            month_end = date(d.year, d.month, calendar.monthrange(d.year, d.month)[1])
-            partial = d < month_end
+        if chosen == "8123" and d8123:
+            partial = d8123 < month_end_date(m)
+        elif chosen == "0021":
+            # 0021 MTD no mês corrente ainda é parcial até o EOM
+            y, mo = map(int, m.split("-"))
+            if date(y, mo, 1) <= YESTERDAY <= month_end_date(m):
+                partial = True
+        elif chosen == "p1" and day_p1:
+            d = date.fromisoformat(day_p1[:10])
+            partial = d < month_end_date(m)
+
         sources[m] = {
-            "day": day,
+            "day": day_8123 if complete_8123 else (day_p1 if chosen == "p1" else None),
             "day_8123": day_8123,
             "day_p1": day_p1,
+            "synced_0021": str(synced_0021) if synced_0021 else None,
             "raw_names_8123": len(raw_8123 or {}),
             "raw_names_p1": len(raw_p1 or {}),
+            "raw_names_0021": len(raw_0021 or {}),
             "matched_8123": len(mapped_8123),
             "matched_p1": len(mapped_p1),
+            "matched_0021": len(mapped_0021),
             "has_8123": bool(raw_8123),
             "has_p1": bool(raw_p1),
+            "has_0021": bool(raw_0021),
+            "chosen": chosen,
+            "8123_complete_month": complete_8123,
             "partial_month": partial,
         }
     conn.close()
 
     as_of = max(as_of_days) if as_of_days else TODAY
-    active_months = [m for m in MONTHS if months_8123[m] or months_p1[m]]
+    active_months = [
+        m for m in MONTHS if (use_8123_month[m] and months_8123[m]) or months_0021[m] or months_p1[m]
+    ]
     if not active_months:
         active_months = list(MONTHS)
 
     unit_real_pcts = []
-    for mapped in months_8123.values():
+    for m, mapped in months_8123.items():
+        if not use_8123_month.get(m):
+            continue
         for row in mapped.values():
             if row["charged"] > 0 and row["house_share"] >= 0:
                 unit_real_pcts.append(row["house_share"] / row["charged"])
     unit_fallback_pct = statistics.median(unit_real_pcts) if unit_real_pcts else 0.45
 
-    # Corrected monthly fat for panel write-back (8123 charged else P1).
+    # Corrected monthly fat for panel write-back (8123 EOM else 0021 else P1).
     corrected_fat: dict[str, dict[str, float]] = {n: {} for n in panel_names}
 
     pros_out = []
@@ -244,6 +324,8 @@ def rebuild_unit(unit: str, url: str, panel: dict, config: dict):
         w_sum = 0.0
         w_pct = 0.0
         for m in active_months:
+            if not use_8123_month.get(m):
+                continue
             row = months_8123[m].get(nome)
             if not row or row["charged"] <= 0:
                 continue
@@ -259,7 +341,8 @@ def rebuild_unit(unit: str, url: str, panel: dict, config: dict):
         months_est = 0
 
         for m in active_months:
-            row = months_8123[m].get(nome)
+            row = months_8123[m].get(nome) if use_8123_month.get(m) else None
+            fat_0021 = months_0021[m].get(nome)
             p1_fat = months_p1[m].get(nome)
 
             if row and row["charged"] > 0:
@@ -268,6 +351,12 @@ def rebuild_unit(unit: str, url: str, panel: dict, config: dict):
                 source = "real"
                 fat_source = "8123"
                 months_real += 1
+            elif fat_0021 is not None and float(fat_0021) > 0:
+                charged = round(float(fat_0021), 2)
+                house = round(charged * rateio_pct_ref, 2)
+                source = "estimado"
+                fat_source = "0021"
+                months_est += 1
             elif p1_fat is not None and float(p1_fat) > 0:
                 charged = round(float(p1_fat), 2)
                 house = round(charged * rateio_pct_ref, 2)
@@ -342,7 +431,7 @@ def rebuild_unit(unit: str, url: str, panel: dict, config: dict):
     periodo = f"2026-01-01 a {as_of.isoformat()}"
     partial = [m for m, s in sources.items() if m in active_months and s.get("partial_month")]
     partial_note = (
-        f" Corte Avec até {as_of.strftime('%d/%m/%Y')}"
+        f" Corte fat até {as_of.strftime('%d/%m/%Y')}"
         + (f" (parcial em {', '.join(MONTH_LABELS[m] for m in partial)})." if partial else ".")
         if as_of < TODAY
         else "."
@@ -357,7 +446,7 @@ def rebuild_unit(unit: str, url: str, panel: dict, config: dict):
         "admin_pct_default": ((config.get("defaults") or {}).get(unit) or {}).get("admin_pct"),
         "rule": config.get("rule"),
         "coverage_note": (
-            "Fat: 8123 charged (EOM) senão P1 revenue (MTD EOM). "
+            "Fat: 8123 EOM completo senão 0021 mensal/MTD senão P1. "
             "Rateio REAL com house_share 8123; senão ESTIMADO (% observada × fat). "
             "Aliases → max/mês. Taxa adm = fat × admin_pct."
             + partial_note
@@ -380,7 +469,7 @@ def rebuild_unit(unit: str, url: str, panel: dict, config: dict):
 
 
 def patch_panel_fat(panel_path: Path, corrected_fat: dict[str, dict[str, float]], active_months: list[str]):
-    """Align panel fat_meses with Avec (8123 else P1) so Ranking/Financeiro batem com Contribuição."""
+    """Align panel fat_meses with Avec (8123 EOM else 0021 else P1)."""
     panel = json.loads(panel_path.read_text())
     changed = []
     for p in panel["professionals"]:
@@ -481,8 +570,8 @@ def main():
         "periodo": f"2026-01-01 a {as_of}",
         "as_of": as_of,
         "generated_for": TODAY.isoformat(),
-        "formula": "contribuicao = rateio(house_share ou estimado) + fat(8123|P1) × admin_pct",
-        "fat_source": "8123 charged EOM preferido; fallback P1 revenue EOM; aliases → max/mês",
+        "formula": "contribuicao = rateio(house_share ou estimado) + fat(8123|0021|P1) × admin_pct",
+        "fat_source": "8123 EOM completo; senão 0021 mensal/MTD; senão P1 EOM; aliases → max/mês",
         "admin_defaults": config.get("defaults"),
         "brasil": {
             "n": br["n_professionals"],

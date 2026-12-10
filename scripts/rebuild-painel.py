@@ -8,22 +8,26 @@ Regras (fonte da verdade):
     · Iguatemi: todos os dias
 - Dias trabalhados do profissional = DISTINCT visited_on (via aliases)
   apenas em dias abertos da unidade.
-- Fat mês = 8123 charged EOM preferido; senão P1 revenue EOM (MTD).
+- Fat mês (prioridade):
+  1) 8123 charged se o snapshot for EOM (mês completo)
+  2) senão relatório diretor 0021 (revenue mensal / MTD)
+  3) senão P1 revenue EOM
   Aliases → max/mês (não soma). card_fee fora.
 - Período presença: 2026-01-01 → último dia com visita.
-- Fat pode terminar antes se 8123/P1 atrasarem o sync.
+- Fat tenta ir até ontem; se Avec/0021 atrasarem, as_of_fat reflete o último dado real.
 
 Atualiza: brasil.json, iguatemi.json, monthly.json, meta.json
 Depois rode rebuild-contribuicao.py para a aba Contribuição.
 """
 from __future__ import annotations
 
+import calendar
 import json
 import os
 import re
 import unicodedata
 from collections import defaultdict
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import psycopg2
@@ -164,6 +168,42 @@ def eom_p1(cur, year_month: str) -> tuple[str | None, dict[str, float]]:
     return str(day), by
 
 
+def month_0021(cur, year_month: str) -> tuple[datetime | None, dict[str, float]]:
+    """Director report 0021 monthly revenue (full month or MTD)."""
+    cur.execute(
+        """
+        SELECT synced_at, professionals
+        FROM salon_director_0021_months
+        WHERE month = %s
+        """,
+        (year_month,),
+    )
+    row = cur.fetchone()
+    if not row:
+        return None, {}
+    synced_at, pros = row
+    if isinstance(pros, str):
+        pros = json.loads(pros)
+    by: dict[str, float] = {}
+    for p in pros or []:
+        name = norm(p.get("name") or "")
+        if not name:
+            continue
+        try:
+            rev = float(p.get("revenue") or 0)
+        except (TypeError, ValueError):
+            continue
+        prev = by.get(name)
+        if prev is None or rev >= prev:
+            by[name] = rev
+    return synced_at, by
+
+
+def month_end_date(year_month: str) -> date:
+    y, m = map(int, year_month.split("-"))
+    return date(y, m, calendar.monthrange(y, m)[1])
+
+
 def map_max(raw: dict[str, float], rev: dict[str, str]) -> dict[str, float]:
     out: dict[str, float] = {}
     for name, val in raw.items():
@@ -244,16 +284,16 @@ def rebuild_unit(unit: str, url: str, open_cfg: dict) -> tuple[dict, list[dict],
                 continue
             days_by_pro[canon].add(visited_on)
 
-    # Fat by month
-    months = sorted(open_by_month.keys())
-    # also include months that have fat even if somehow no visits (shouldn't happen)
+    # Fat by month — horizon = max(presença, ontem)
+    yesterday = date.today() - timedelta(days=1)
+    fat_horizon = max(period_end, yesterday)
     fat_as_of_days: list[date] = []
     fat_by_pro_month: dict[str, dict[str, dict]] = defaultdict(dict)
     fat_sources_meta = {}
 
     ym_candidates = []
     y, m = period_start.year, period_start.month
-    while date(y, m, 1) <= period_end:
+    while date(y, m, 1) <= fat_horizon:
         ym_candidates.append(f"{y:04d}-{m:02d}")
         if m == 12:
             y, m = y + 1, 1
@@ -263,30 +303,57 @@ def rebuild_unit(unit: str, url: str, open_cfg: dict) -> tuple[dict, list[dict],
     for ym in ym_candidates:
         day8123, raw8123 = eom_8123(cur, ym)
         dayp1, rawp1 = eom_p1(cur, ym)
+        synced0021, raw0021 = month_0021(cur, ym)
         mapped8123 = map_8123(raw8123, rev) if raw8123 else {}
         mappedp1 = map_max(rawp1, rev) if rawp1 else {}
-        if day8123:
-            fat_as_of_days.append(date.fromisoformat(day8123[:10]))
-        elif dayp1:
-            fat_as_of_days.append(date.fromisoformat(dayp1[:10]))
+        mapped0021 = map_max(raw0021, rev) if raw0021 else {}
+
+        d8123 = date.fromisoformat(day8123[:10]) if day8123 else None
+        d_end = month_end_date(ym)
+        # 8123 só se o snapshot for fim do mês (mês completo)
+        use_8123 = bool(mapped8123) and d8123 is not None and d8123 >= d_end
+
+        chosen_source = None
+        if use_8123:
+            chosen_source = "8123"
+            fat_as_of_days.append(d8123)
+            for canon, row in mapped8123.items():
+                if row["charged"] > 0:
+                    fat_by_pro_month[canon][ym] = {
+                        "fat": round(row["charged"], 2),
+                        "source": "8123",
+                    }
+        elif mapped0021:
+            chosen_source = "0021"
+            if synced0021 is not None:
+                fat_as_of_days.append(synced0021.date() if hasattr(synced0021, "date") else date.fromisoformat(str(synced0021)[:10]))
+            for canon, val in mapped0021.items():
+                if val > 0:
+                    fat_by_pro_month[canon][ym] = {
+                        "fat": round(val, 2),
+                        "source": "0021",
+                    }
+        elif mappedp1:
+            chosen_source = "p1"
+            if dayp1:
+                fat_as_of_days.append(date.fromisoformat(dayp1[:10]))
+            for canon, val in mappedp1.items():
+                if val > 0:
+                    fat_by_pro_month[canon][ym] = {
+                        "fat": round(val, 2),
+                        "source": "p1",
+                    }
+
         fat_sources_meta[ym] = {
             "day_8123": day8123,
             "day_p1": dayp1,
+            "synced_0021": str(synced0021) if synced0021 else None,
             "has_8123": bool(raw8123),
             "has_p1": bool(rawp1),
+            "has_0021": bool(raw0021),
+            "chosen": chosen_source,
+            "8123_complete_month": use_8123,
         }
-        canons = set(mapped8123) | set(mappedp1)
-        for canon in canons:
-            if mapped8123.get(canon) and mapped8123[canon]["charged"] > 0:
-                fat_by_pro_month[canon][ym] = {
-                    "fat": round(mapped8123[canon]["charged"], 2),
-                    "source": "8123",
-                }
-            elif mappedp1.get(canon, 0) > 0:
-                fat_by_pro_month[canon][ym] = {
-                    "fat": round(mappedp1[canon], 2),
-                    "source": "p1",
-                }
 
     conn.close()
 
@@ -319,9 +386,10 @@ def rebuild_unit(unit: str, url: str, open_cfg: dict) -> tuple[dict, list[dict],
             "fat_bruto_jan_set": fat_total if fat_total > 0 else None,
             "fat_meses": {k: round(v, 2) for k, v in fat_meses.items()},
             "fat_meses_sum": fat_total,
-            "fat_source_note": "8123 charged (bruto) quando houver; senão P1 revenue. card_fee NÃO descontado.",
+            "fat_source_note": "8123 EOM preferido; senão 0021 mensal/MTD; senão P1 EOM. card_fee NÃO descontado.",
             "fat_coverage_note": (
-                f"presença até {period_end.isoformat()}; fat Avec até {fat_as_of.isoformat()}"
+                f"presença até {period_end.isoformat()}; fat até {fat_as_of.isoformat()} "
+                f"(alvo ontem {yesterday.isoformat()})"
             ),
         }
         if fat_total > 0 and dias > 0:
@@ -566,8 +634,20 @@ def main():
             "Exceção BR 2026-11-20 (feriado Consciência Negra — abriu; já é sexta).",
             "Iguatemi abre todos os dias.",
             "Out/2026 Brasil ≈ 23 (terça–sábado; segundas com visita residual fora).",
-            "Fat pode ter corte anterior à presença se 8123/P1 atrasarem.",
+            "Fat: 8123 EOM completo → senão 0021 mensal/MTD → senão P1.",
+            "Alvo fat = ontem; as_of_fat = último dado real (0021 sync se Avec 8123/P1 parados).",
         ],
+    }
+    meta["fat_mensal"] = {
+        **(meta.get("fat_mensal") or {}),
+        "source": (
+            "salon_commissions_daily.charged se EOM completo; "
+            "senão salon_director_0021_months.revenue; "
+            "senão salon_p1_daily.revenue (MTD EOM)"
+        ),
+        "card_fee": "campo separado no 8123; NÃO entra no fat mostrado",
+        "as_of_fat": as_of_fat,
+        "target": "ontem (date.today()-1d); bloqueado se Avec/0021 não sincronizaram",
     }
     # keep fat_total hints for UI
     meta["october_update_2026-11-18"] = {
