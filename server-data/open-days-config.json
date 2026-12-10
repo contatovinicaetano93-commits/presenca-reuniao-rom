@@ -1,0 +1,18 @@
+{
+  "description": "Calendário operacional por unidade para dias abertos do salão.",
+  "brasil": {
+    "closed_weekdays": ["sunday", "monday"],
+    "note": "Brasil abre terça a sábado. Dom/seg com visita esporádica no Avec são ignorados.",
+    "open_exceptions": [
+      {
+        "date": "2026-11-20",
+        "reason": "Feriado Consciência Negra — unidade abriu"
+      }
+    ]
+  },
+  "iguatemi": {
+    "closed_weekdays": [],
+    "note": "Iguatemi abre todos os dias (quando há visita registrada).",
+    "open_exceptions": []
+  }
+}

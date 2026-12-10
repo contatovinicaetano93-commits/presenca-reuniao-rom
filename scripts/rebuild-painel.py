@@ -2,11 +2,12 @@
 """Rebuild full panel (presença + fat + monthly) from Avec DB.
 
 Regras (fonte da verdade):
-- Dias abertos do salão = COUNT(DISTINCT visited_on) em salon_client_visits
-  no período (qualquer profissional). Inclui sábados; exclui dias sem visita.
-  NÃO usa só dias úteis de calendário.
-- Dias trabalhados do profissional = DISTINCT visited_on onde o nome Avec
-  (via aliases) aparece em professional_names. Aliases → união de dias.
+- Dias abertos = dias com visita no Avec ∩ calendário operacional da unidade
+  (open-days-config.json):
+    · Brasil: terça–sábado (fecha domingo e segunda), + exceções (ex.: 20/11/2026)
+    · Iguatemi: todos os dias
+- Dias trabalhados do profissional = DISTINCT visited_on (via aliases)
+  apenas em dias abertos da unidade.
 - Fat mês = 8123 charged EOM preferido; senão P1 revenue EOM (MTD).
   Aliases → max/mês (não soma). card_fee fora.
 - Período presença: 2026-01-01 → último dia com visita.
@@ -32,6 +33,16 @@ SD = ROOT / "server-data"
 MONTH_LABELS = {
     1: "Jan", 2: "Fev", 3: "Mar", 4: "Abr", 5: "Mai", 6: "Jun",
     7: "Jul", 8: "Ago", 9: "Set", 10: "Out", 11: "Nov", 12: "Dez",
+}
+# Python weekday: Mon=0 … Sun=6
+WEEKDAY_NAME_TO_IDX = {
+    "monday": 0,
+    "tuesday": 1,
+    "wednesday": 2,
+    "thursday": 3,
+    "friday": 4,
+    "saturday": 5,
+    "sunday": 6,
 }
 
 
@@ -62,6 +73,38 @@ def reverse_map(aliases: dict[str, set[str]], panel_names: list[str]) -> dict[st
     for n in panel_names:
         rev.setdefault(norm(n), n)
     return rev
+
+
+def load_open_days_config() -> dict:
+    path = SD / "open-days-config.json"
+    if path.exists():
+        return json.loads(path.read_text())
+    return {
+        "brasil": {"closed_weekdays": ["sunday", "monday"], "open_exceptions": []},
+        "iguatemi": {"closed_weekdays": [], "open_exceptions": []},
+    }
+
+
+def unit_open_day_checker(unit: str, cfg: dict):
+    block = cfg.get(unit) or {}
+    closed = {
+        WEEKDAY_NAME_TO_IDX[name]
+        for name in (block.get("closed_weekdays") or [])
+        if name in WEEKDAY_NAME_TO_IDX
+    }
+    exceptions = {
+        date.fromisoformat(item["date"])
+        for item in (block.get("open_exceptions") or [])
+        if item.get("date")
+    }
+    note = block.get("note") or ""
+
+    def is_open(d: date) -> bool:
+        if d in exceptions:
+            return True
+        return d.weekday() not in closed
+
+    return is_open, note, sorted(exceptions)
 
 
 def eom_8123(cur, year_month: str) -> tuple[str | None, dict[str, dict]]:
@@ -141,7 +184,7 @@ def map_8123(raw: dict[str, dict], rev: dict[str, str]) -> dict[str, dict]:
     return {c: max(rows, key=lambda r: r["charged"]) for c, rows in buckets.items()}
 
 
-def rebuild_unit(unit: str, url: str) -> tuple[dict, list[dict], dict]:
+def rebuild_unit(unit: str, url: str, open_cfg: dict) -> tuple[dict, list[dict], dict]:
     panel_path = SD / ("brasil.json" if unit == "brasil" else "iguatemi.json")
     panel = json.loads(panel_path.read_text())
     panel_names = [p["nome"] for p in panel["professionals"]]
@@ -152,6 +195,7 @@ def rebuild_unit(unit: str, url: str) -> tuple[dict, list[dict], dict]:
     rev = reverse_map(aliases, panel_names)
     cat_by = {p["nome"]: p.get("categoria") for p in panel["professionals"]}
     cargo_by = {p["nome"]: p.get("cargo_raw") for p in panel["professionals"]}
+    is_open_day, open_note, open_exceptions = unit_open_day_checker(unit, open_cfg)
 
     conn = psycopg2.connect(url)
     cur = conn.cursor()
@@ -163,7 +207,7 @@ def rebuild_unit(unit: str, url: str) -> tuple[dict, list[dict], dict]:
     period_end: date = max_visit
     period_start = date(2026, 1, 1)
 
-    # Open days by month + overall
+    # Candidate visit days, then filter by unit calendar
     cur.execute(
         """
         SELECT visited_on
@@ -174,12 +218,14 @@ def rebuild_unit(unit: str, url: str) -> tuple[dict, list[dict], dict]:
         """,
         (period_start, period_end),
     )
-    open_days = [r[0] for r in cur.fetchall()]
+    visit_days_all = [r[0] for r in cur.fetchall()]
+    open_days = [d for d in visit_days_all if is_open_day(d)]
+    open_set_all = set(open_days)
     open_by_month: dict[str, set[date]] = defaultdict(set)
     for d in open_days:
         open_by_month[d.strftime("%Y-%m")].add(d)
 
-    # Presence days per professional
+    # Presence days per professional (only on unit open days)
     cur.execute(
         """
         SELECT visited_on, professional_names
@@ -190,6 +236,8 @@ def rebuild_unit(unit: str, url: str) -> tuple[dict, list[dict], dict]:
     )
     days_by_pro: dict[str, set[date]] = defaultdict(set)
     for visited_on, names in cur.fetchall():
+        if visited_on not in open_set_all:
+            continue
         for raw in names or []:
             canon = rev.get(norm(raw))
             if canon is None:
@@ -349,10 +397,10 @@ def rebuild_unit(unit: str, url: str) -> tuple[dict, list[dict], dict]:
         "periodo_fat": f"{period_start.isoformat()} a {fat_as_of.isoformat()}",
         "as_of_presenca": period_end.isoformat(),
         "as_of_fat": fat_as_of.isoformat(),
-        "open_days_rule": (
-            "COUNT(DISTINCT visited_on) em salon_client_visits no período "
-            "(inclui sábados; exclui dias sem visita). Não é calendário seg–sex."
+        "open_days_rule": open_note or (
+            "Dias com visita no Avec filtrados pelo calendário operacional da unidade."
         ),
+        "open_day_exceptions": [d.isoformat() for d in open_exceptions],
         "professionals": pros_out,
     }
 
@@ -448,6 +496,8 @@ def rebuild_unit(unit: str, url: str) -> tuple[dict, list[dict], dict]:
         "as_of_fat": fat_as_of.isoformat(),
         "salon_open_days": salon_open_total,
         "open_by_month": {k: len(v) for k, v in sorted(open_by_month.items())},
+        "visit_days_raw": len(visit_days_all),
+        "open_day_exceptions": [d.isoformat() for d in open_exceptions],
         "fat_sources": fat_sources_meta,
         "n_professionals": len(pros_out),
         "fat_total": unit_payload["fat_total_jan_set"],
@@ -456,22 +506,25 @@ def rebuild_unit(unit: str, url: str) -> tuple[dict, list[dict], dict]:
 
 
 def main():
+    open_cfg = load_open_days_config()
     print("Rebuilding Brasil…")
-    br, br_m, br_meta = rebuild_unit("brasil", os.environ["BR_URL"])
+    br, br_m, br_meta = rebuild_unit("brasil", os.environ["BR_URL"], open_cfg)
     print(
         "  open", br["salon_open_days"],
         "fat", br["fat_total_jan_set"],
         "presença até", br["as_of_presenca"],
         "fat até", br["as_of_fat"],
         "months", [b["month"] for b in br_m],
+        "exceptions", br.get("open_day_exceptions"),
     )
+    print("  open by month", [(b["month"], b["salon_open_days"]) for b in br_m])
     g = next(p for p in br["professionals"] if "PETARNELA" in p["nome"].upper())
     print("  Gabriel dias", g["dias_trabalhados"], "fat", g["fat_bruto_jan_set"], "const", g["constancia_pct"])
     alan = next(p for p in br["professionals"] if "ALAN FERN" in p["nome"].upper())
     print("  Alan dias", alan["dias_trabalhados"], "fat", alan["fat_bruto_jan_set"])
 
     print("Rebuilding Iguatemi…")
-    ig, ig_m, ig_meta = rebuild_unit("iguatemi", os.environ["IG_URL"])
+    ig, ig_m, ig_meta = rebuild_unit("iguatemi", os.environ["IG_URL"], open_cfg)
     print(
         "  open", ig["salon_open_days"],
         "fat", ig["fat_total_jan_set"],
@@ -499,14 +552,20 @@ def main():
         if as_of_pres.startswith("2026-")
         else meta["periodo"]
     )
-    meta["open_days_rule"] = br["open_days_rule"]
+    meta["open_days_rule"] = (
+        "Brasil: terça–sábado (+ exceções). Iguatemi: todos os dias. "
+        "Só conta dia com visita no Avec."
+    )
+    meta["open_days_config"] = open_cfg
     meta["panel_rebuild"] = {
         "generated_at": meta["generated_at"],
         "brasil": br_meta,
         "iguatemi": ig_meta,
         "notes": [
-            "Dias abertos = dias com visita registrada (seg–sáb tipicamente); não é calendário comercial seg–sex.",
-            "Out/2026 Brasil = 26 (Mon–Sat menos feriado 12/10), não 23 úteis.",
+            "Brasil fecha domingo e segunda; visitas nesses dias são ignoradas.",
+            "Exceção BR 2026-11-20 (feriado Consciência Negra — abriu; já é sexta).",
+            "Iguatemi abre todos os dias.",
+            "Out/2026 Brasil ≈ 23 (terça–sábado; segundas com visita residual fora).",
             "Fat pode ter corte anterior à presença se 8123/P1 atrasarem.",
         ],
     }
