@@ -503,6 +503,23 @@ def main():
             "iguatemi": len(ig_changed),
         },
     }
+    # Preserve presence period labels from rebuild-painel.py
+    br_panel = json.loads((SD / "brasil.json").read_text())
+    ig_panel = json.loads((SD / "iguatemi.json").read_text())
+    as_of_pres = max(br_panel.get("as_of_presenca") or "", ig_panel.get("as_of_presenca") or "") or as_of
+    meta["as_of_presenca"] = as_of_pres
+    meta["as_of_fat"] = max(as_of, br_panel.get("as_of_fat") or "", ig_panel.get("as_of_fat") or "")
+    meta["periodo"] = f"2026-01-01 a {as_of_pres}"
+    meta["periodo_presenca"] = meta["periodo"]
+    meta["periodo_fat"] = f"2026-01-01 a {meta['as_of_fat']}"
+    if as_of_pres.startswith("2026-"):
+        labels = {
+            "01": "jan", "02": "fev", "03": "mar", "04": "abr", "05": "mai", "06": "jun",
+            "07": "jul", "08": "ago", "09": "set", "10": "out", "11": "nov", "12": "dez",
+        }
+        meta["periodo_label"] = f"jan–{labels.get(as_of_pres[5:7], as_of_pres[5:7])}/2026"
+    if br_panel.get("open_days_rule"):
+        meta["open_days_rule"] = br_panel["open_days_rule"]
     (SD / "meta.json").write_text(json.dumps(meta, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print("Wrote contribuicao-*.json + panel fat + meta")
 

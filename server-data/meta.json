@@ -1,6 +1,6 @@
 {
-  "generated_at": "2026-11-18T23:00:00.000Z",
-  "periodo": "2026-01-01 a 2026-10-31",
+  "generated_at": "2026-12-10T15:47:36Z",
+  "periodo": "2026-01-01 a 2026-12-01",
   "recorte": "Cabeleireiros + Manicure + Maquiadora",
   "match": "occupancyMergeKey + namesLooselyMatch (match-pro) + curated nicknames",
   "kpi_null": "médias só sobre quem tem presença (>0 dias)",
@@ -454,19 +454,20 @@
     ]
   },
   "october_update_2026-11-18": {
-    "brasil_open_days_period": 224,
-    "iguatemi_open_days_period": 303,
+    "brasil_open_days_period": 247,
+    "iguatemi_open_days_period": 334,
     "brasil_open_oct": 26,
     "iguatemi_open_oct": 31,
-    "brasil_fat_total": 25085050.34,
-    "iguatemi_fat_total": 29476481.84,
-    "rule": "Mesma regra: presença via aliases; fat mês = 8123 charged EOM senão P1 revenue; card_fee fora; aliases → max/mês"
+    "brasil_fat_total": 27794959.55,
+    "iguatemi_fat_total": 30784257.93,
+    "rule": "Mesma regra: presença via aliases; fat mês = 8123 charged EOM senão P1 revenue; card_fee fora; aliases → max/mês",
+    "superseded_by": "panel_rebuild"
   },
   "contribuicao_salao": {
-    "generated_at": "2026-12-09T18:49:29Z",
+    "generated_at": "2026-12-10T15:47:29Z",
     "periodo": "2026-01-01 a 2026-11-14",
     "as_of": "2026-11-14",
-    "generated_for": "2026-12-09",
+    "generated_for": "2026-12-10",
     "formula": "contribuicao = rateio(house_share ou estimado) + fat(8123|P1) × admin_pct",
     "fat_source": "8123 charged EOM preferido; fallback P1 revenue EOM; aliases → max/mês",
     "admin_defaults": {
@@ -495,5 +496,211 @@
       "brasil": 65,
       "iguatemi": 62
     }
+  },
+  "periodo_presenca": "2026-01-01 a 2026-12-01",
+  "periodo_fat": "2026-01-01 a 2026-11-14",
+  "as_of_presenca": "2026-12-01",
+  "as_of_fat": "2026-11-14",
+  "periodo_label": "jan–dez/2026",
+  "open_days_rule": "COUNT(DISTINCT visited_on) em salon_client_visits no período (inclui sábados; exclui dias sem visita). Não é calendário seg–sex.",
+  "panel_rebuild": {
+    "generated_at": "2026-12-10T15:47:28Z",
+    "brasil": {
+      "period_start": "2026-01-01",
+      "period_end_presenca": "2026-12-01",
+      "as_of_fat": "2026-11-14",
+      "salon_open_days": 247,
+      "open_by_month": {
+        "2026-01": 21,
+        "2026-02": 19,
+        "2026-03": 23,
+        "2026-04": 21,
+        "2026-05": 22,
+        "2026-06": 22,
+        "2026-07": 23,
+        "2026-08": 23,
+        "2026-09": 24,
+        "2026-10": 26,
+        "2026-11": 22,
+        "2026-12": 1
+      },
+      "fat_sources": {
+        "2026-01": {
+          "day_8123": null,
+          "day_p1": "2026-01-31",
+          "has_8123": false,
+          "has_p1": true
+        },
+        "2026-02": {
+          "day_8123": null,
+          "day_p1": "2026-02-28",
+          "has_8123": false,
+          "has_p1": true
+        },
+        "2026-03": {
+          "day_8123": null,
+          "day_p1": "2026-03-31",
+          "has_8123": false,
+          "has_p1": true
+        },
+        "2026-04": {
+          "day_8123": null,
+          "day_p1": "2026-04-30",
+          "has_8123": false,
+          "has_p1": true
+        },
+        "2026-05": {
+          "day_8123": null,
+          "day_p1": "2026-05-31",
+          "has_8123": false,
+          "has_p1": true
+        },
+        "2026-06": {
+          "day_8123": null,
+          "day_p1": "2026-06-30",
+          "has_8123": false,
+          "has_p1": true
+        },
+        "2026-07": {
+          "day_8123": null,
+          "day_p1": "2026-07-31",
+          "has_8123": false,
+          "has_p1": true
+        },
+        "2026-08": {
+          "day_8123": null,
+          "day_p1": "2026-08-31",
+          "has_8123": false,
+          "has_p1": true
+        },
+        "2026-09": {
+          "day_8123": "2026-09-30",
+          "day_p1": "2026-09-30",
+          "has_8123": true,
+          "has_p1": true
+        },
+        "2026-10": {
+          "day_8123": "2026-10-31",
+          "day_p1": "2026-10-31",
+          "has_8123": true,
+          "has_p1": true
+        },
+        "2026-11": {
+          "day_8123": "2026-11-14",
+          "day_p1": "2026-11-14",
+          "has_8123": true,
+          "has_p1": true
+        },
+        "2026-12": {
+          "day_8123": null,
+          "day_p1": null,
+          "has_8123": false,
+          "has_p1": false
+        }
+      },
+      "n_professionals": 66,
+      "fat_total": 27794959.55
+    },
+    "iguatemi": {
+      "period_start": "2026-01-01",
+      "period_end_presenca": "2026-12-01",
+      "as_of_fat": "2026-11-14",
+      "salon_open_days": 334,
+      "open_by_month": {
+        "2026-01": 30,
+        "2026-02": 28,
+        "2026-03": 31,
+        "2026-04": 30,
+        "2026-05": 31,
+        "2026-06": 30,
+        "2026-07": 31,
+        "2026-08": 31,
+        "2026-09": 30,
+        "2026-10": 31,
+        "2026-11": 30,
+        "2026-12": 1
+      },
+      "fat_sources": {
+        "2026-01": {
+          "day_8123": null,
+          "day_p1": "2026-01-31",
+          "has_8123": false,
+          "has_p1": true
+        },
+        "2026-02": {
+          "day_8123": null,
+          "day_p1": "2026-02-28",
+          "has_8123": false,
+          "has_p1": true
+        },
+        "2026-03": {
+          "day_8123": null,
+          "day_p1": "2026-03-31",
+          "has_8123": false,
+          "has_p1": true
+        },
+        "2026-04": {
+          "day_8123": null,
+          "day_p1": "2026-04-30",
+          "has_8123": false,
+          "has_p1": true
+        },
+        "2026-05": {
+          "day_8123": null,
+          "day_p1": "2026-05-31",
+          "has_8123": false,
+          "has_p1": true
+        },
+        "2026-06": {
+          "day_8123": null,
+          "day_p1": "2026-06-30",
+          "has_8123": false,
+          "has_p1": true
+        },
+        "2026-07": {
+          "day_8123": null,
+          "day_p1": "2026-07-31",
+          "has_8123": false,
+          "has_p1": true
+        },
+        "2026-08": {
+          "day_8123": null,
+          "day_p1": "2026-08-31",
+          "has_8123": false,
+          "has_p1": true
+        },
+        "2026-09": {
+          "day_8123": "2026-09-30",
+          "day_p1": "2026-09-30",
+          "has_8123": true,
+          "has_p1": true
+        },
+        "2026-10": {
+          "day_8123": "2026-10-31",
+          "day_p1": "2026-10-31",
+          "has_8123": true,
+          "has_p1": true
+        },
+        "2026-11": {
+          "day_8123": "2026-11-14",
+          "day_p1": "2026-11-14",
+          "has_8123": true,
+          "has_p1": true
+        },
+        "2026-12": {
+          "day_8123": null,
+          "day_p1": null,
+          "has_8123": false,
+          "has_p1": false
+        }
+      },
+      "n_professionals": 63,
+      "fat_total": 30784257.93
+    },
+    "notes": [
+      "Dias abertos = dias com visita registrada (seg–sáb tipicamente); não é calendário comercial seg–sex.",
+      "Out/2026 Brasil = 26 (Mon–Sat menos feriado 12/10), não 23 úteis.",
+      "Fat pode ter corte anterior à presença se 8123/P1 atrasarem."
+    ]
   }
 }

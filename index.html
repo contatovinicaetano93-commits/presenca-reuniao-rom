@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Presença jan–out/2026 · Reunião</title>
+<title>Presença 2026 · Reunião</title>
 <style>
   :root {
     --ink: #101820;
@@ -496,7 +496,7 @@
 
 <div class="app" id="app" hidden>
   <div class="topbar">
-    <div class="brand">ROM · Presença Jan–Out/2026</div>
+    <div class="brand">ROM · Presença 2026</div>
     <div class="nav" id="nav"></div>
     <div class="tool">
       <span class="userchip" id="userchip"></span>
@@ -597,6 +597,19 @@ async function boot(sessionUser){
   const canBrasil = accessUnit === 'ambas' || accessUnit === 'brasil';
   const canIguatemi = accessUnit === 'ambas' || accessUnit === 'iguatemi';
   const isDiretor = accessUnit === 'ambas';
+  const periodLabel = DATA.periodo_label || 'jan–nov/2026';
+  const asOfPres = DATA.as_of_presenca || null;
+  const asOfFat = DATA.as_of_fat || null;
+  const openDaysRule = DATA.open_days_rule || 'Dias abertos = dias com visita registrada no Avec (inclui sábados; não é calendário seg–sex).';
+  const fmtDate = iso => {
+    if (!iso) return '—';
+    const p = String(iso).slice(0, 10).split('-');
+    return p.length === 3 ? `${p[2]}/${p[1]}/${p[0]}` : iso;
+  };
+
+  document.title = `Presença ${periodLabel} · Reunião`;
+  const brandEl = document.querySelector('.topbar .brand');
+  if (brandEl) brandEl.textContent = `ROM · Presença ${periodLabel.replace(/^./, c => c.toUpperCase())}`;
 
   document.getElementById('userchip').textContent =
     `${USER.name || USER.email} · ${accessUnit === 'ambas' ? 'Diretor' : (accessUnit === 'brasil' ? 'Brasil' : 'Iguatemi')}`;
@@ -647,7 +660,7 @@ function unitBlock(u, cls){
       <div class="kpi"><div class="l">Constância</div><div class="v gold">${pct(u.media_geral_constancia_pct)}</div></div>
       <div class="kpi"><div class="l">Média dias</div><div class="v">${u.media_dias_trabalhados}</div></div>
       <div class="kpi"><div class="l">Com presença</div><div class="v">${u.n_com_presenca}</div></div>
-      <div class="kpi"><div class="l">Fat bruto jan–out</div><div class="v sm gold">R$ ${money(u.fat_total_jan_set)}</div></div>
+      <div class="kpi"><div class="l">Fat bruto ${esc(periodLabel)}</div><div class="v sm gold">R$ ${money(u.fat_total_jan_set)}</div></div>
     </div>
     <div class="rows">
       <div class="row head"><span>Categoria</span><span>n</span><span>Constância</span><span>Dias</span><span>Fat</span></div>
@@ -687,7 +700,7 @@ function tableFor(u, cat){
   return `<div class="tablebox"><table>
     <thead><tr>
       <th class="num">#</th><th>Nome</th><th class="num">Dias</th><th class="num">Const%</th>
-      <th class="num">Δ%</th><th>Standing</th><th class="num">Fat jan–out</th><th class="num">R$/dia</th>
+      <th class="num">Δ%</th><th>Standing</th><th class="num">Fat ${esc(periodLabel)}</th><th class="num">R$/dia</th>
     </tr></thead>
     <tbody>${rows}</tbody>
   </table></div>
@@ -782,10 +795,10 @@ function monthCard(label, cls, months, periodAvg, unitKey){
     <h3>${esc(label)} <span class="tag">${first.label} ${pct(first.media_geral_constancia_pct)} → ${last.label} ${pct(last.media_geral_constancia_pct)} (${deltaPts>0?'+':''}${String(deltaPts).replace('.',',')} pp)</span></h3>
     ${spark(months, cls)}
     <div class="kpis k4">
-      <div class="kpi"><div class="l">Jan → Set</div><div class="v gold">${pct(first.media_geral_constancia_pct)} → ${pct(last.media_geral_constancia_pct)}</div></div>
+      <div class="kpi"><div class="l">${esc(first.label)} → ${esc(last.label)}</div><div class="v gold">${pct(first.media_geral_constancia_pct)} → ${pct(last.media_geral_constancia_pct)}</div></div>
       <div class="kpi"><div class="l">Ativos no mês</div><div class="v">${first.n_ativos} → ${last.n_ativos}</div></div>
       <div class="kpi"><div class="l">Média período</div><div class="v">${pct(periodAvg)}</div></div>
-      <div class="kpi"><div class="l">Fat bruto jan–out</div><div class="v sm gold">R$ ${money(unitData?.fat_total_jan_set)}</div></div>
+      <div class="kpi"><div class="l">Fat bruto ${esc(periodLabel)}</div><div class="v sm gold">R$ ${money(unitData?.fat_total_jan_set)}</div></div>
     </div>
     <div style="overflow:auto">
       <table class="month-table">
@@ -820,7 +833,7 @@ function financeBlock(u, cls){
     <td class="num">${money(rDiaSalao(p))}</td>
   </tr>`).join('');
   return `<article class="card ${cls}">
-    <h3>${esc(u.unidade)} <span class="tag">Fat jan–out R$ ${money(u.fat_total_jan_set)}</span></h3>
+    <h3>${esc(u.unidade)} <span class="tag">Fat ${esc(periodLabel)} R$ ${money(u.fat_total_jan_set)}</span></h3>
     <div class="kpis k4">
       <div class="kpi"><div class="l">Fat total</div><div class="v sm gold">R$ ${money(u.fat_total_jan_set)}</div></div>
       <div class="kpi"><div class="l">Com fat</div><div class="v">${u.fat_coverage?.matched ?? '—'}/${u.fat_coverage?.total_pros ?? '—'}</div></div>
@@ -918,11 +931,11 @@ function fatRankBlock(u, cls){
       <div class="kpi"><div class="l">3º</div><div class="v sm">${ranked[2] ? esc(ranked[2].nome.split(' ')[0]) + ' · R$ ' + money(ranked[2].fat_bruto_jan_set) : '—'}</div></div>
       <div class="kpi"><div class="l">Fat total</div><div class="v sm gold">R$ ${money(u.fat_total_jan_set)}</div></div>
     </div>
-    <p class="section-label">Ordem = fat bruto jan–out (maior → menor)</p>
+    <p class="section-label">Ordem = fat bruto ${esc(periodLabel)} (maior → menor)</p>
     <div class="tablebox"><table>
       <thead><tr>
         <th class="num">#</th><th>Nome</th><th>Cat</th>
-        <th class="num">Fat jan–out</th><th class="num">% unidade</th>
+        <th class="num">Fat ${esc(periodLabel)}</th><th class="num">% unidade</th>
         <th class="num">Dias</th><th class="num">R$/dia</th>
       </tr></thead>
       <tbody>${rows || '<tr><td colspan="7">Sem faturamento no período.</td></tr>'}</tbody>
@@ -1023,8 +1036,8 @@ const slides = [
     label: 'Capa',
     html: `<section class="hero">
       <p class="eyebrow">Reunião · Presença de profissionais</p>
-      <h1>Presença jan–out/2026</h1>
-      <p class="lead">Recorte: <b>Cabeleireiros + Manicure + Maquiadora</b>. Assistentes fora. Constância = dias trabalhados ÷ dias abertos do salão.${isDiretor ? '' : ` Acesso: <b>${canBrasil ? 'Brasil' : 'Iguatemi'}</b>.`}</p>
+      <h1>Presença ${esc(periodLabel)}</h1>
+      <p class="lead">Recorte: <b>Cabeleireiros + Manicure + Maquiadora</b>. Assistentes fora. Constância = dias trabalhados ÷ dias abertos do salão (dias com visita no Avec, inclui sábados).${asOfPres || asOfFat ? ` Presença até <b>${esc(fmtDate(asOfPres))}</b>${asOfFat && asOfFat !== asOfPres ? ` · fat até <b>${esc(fmtDate(asOfFat))}</b>` : ''}.` : ''}${isDiretor ? '' : ` Acesso: <b>${canBrasil ? 'Brasil' : 'Iguatemi'}</b>.`}</p>
       <div class="big-row" style="${isDiretor ? '' : 'grid-template-columns:1fr'}">${capaBigs}</div>
     </section>`
   },
@@ -1032,16 +1045,16 @@ const slides = [
     id: 'resumo',
     label: 'Resumo',
     html: `<h2>Resumo por unidade</h2>
-      <p class="sub">${isDiretor ? 'Presença e fat bruto jan–out por unidade e categoria.' : `Presença e fat da unidade ${canBrasil ? 'Brasil' : 'Iguatemi'}.`}</p>
+      <p class="sub">${isDiretor ? `Presença e fat bruto ${esc(periodLabel)} por unidade e categoria.` : `Presença e fat da unidade ${canBrasil ? 'Brasil' : 'Iguatemi'}.`}</p>
       <div class="cards" style="${isDiretor ? '' : 'grid-template-columns:1fr'}">${resumoCards}</div>`
   },
   {
     id: 'financeiro',
     label: 'Financeiro',
     fullLabel: 'Financeiro',
-    html: `<h2>Faturamento jan–out</h2>
+    html: `<h2>Faturamento ${esc(periodLabel)}</h2>
       <p class="sub">${isDiretor
-        ? 'Brasil e Iguatemi · fat bruto + R$/dia (Avec 8123/P1, sem descontar taxa de cartão). Use o seletor para alternar a unidade.'
+        ? `Brasil e Iguatemi · fat bruto + R$/dia (Avec 8123/P1, sem descontar taxa de cartão)${asOfFat ? ` · fat até ${esc(fmtDate(asOfFat))}` : ''}. Use o seletor para alternar a unidade.`
         : `Fat bruto da unidade ${canBrasil ? 'Brasil' : 'Iguatemi'} + R$/dia (Avec 8123/P1, sem descontar taxa de cartão).`}</p>
       ${financePanels}`
   },
@@ -1050,7 +1063,7 @@ const slides = [
     label: 'Ranking Fat',
     fullLabel: 'Ranking por faturamento',
     html: `<h2>Ranking anual por faturamento</h2>
-      <p class="sub">Waltter · Brasil e Iguatemi. Ordem só pelo fat bruto jan–out — sem Δ% / constância. Alterne a unidade no seletor.</p>
+      <p class="sub">Waltter · Brasil e Iguatemi. Ordem só pelo fat bruto ${esc(periodLabel)} — sem Δ% / constância. Alterne a unidade no seletor.</p>
       ${fatRankPanels}`
   }, {
     id: 'contribuicao',
@@ -1329,7 +1342,7 @@ function renderProCard(p){
       <div class="kpi"><div class="l">Dias trabalhados</div><div class="v">${p.dias_trabalhados}</div></div>
       <div class="kpi"><div class="l">Meses ativos</div><div class="v">${ativos.length}/${p.series.length}</div></div>
     </div>
-    <p class="section-label">Faturamento (jan–out)</p>
+    <p class="section-label">Faturamento (${esc(periodLabel)})</p>
     <div class="kpis">
       <div class="kpi"><div class="l">Fat bruto</div><div class="v sm gold">R$ ${money(p.fat_bruto_jan_set)}</div></div>
       <div class="kpi"><div class="l">R$/dia trabalhado</div><div class="v sm">${money(rDiaTrab(p))}</div></div>
@@ -1345,7 +1358,7 @@ function renderProCard(p){
         <tbody>${rows}</tbody>
       </table>
     </div>
-    <p class="hint">Fat mês = receita bruta do mês (Avec 8123 charged ou P1) sem descontar taxa de cartão. R$/dia = fat do mês ÷ dias do mês (varia por mês). Fat jan–out = soma desses meses quando a cobertura mensal está completa.</p>
+    <p class="hint">${esc(openDaysRule)} Fat mês = receita bruta (Avec 8123 charged ou P1) sem taxa de cartão. R$/dia = fat do mês ÷ dias trabalhados no mês. Fat ${esc(periodLabel)} = soma dos meses com dado.${asOfFat ? ` Fat Avec até ${esc(fmtDate(asOfFat))}.` : ''}</p>
   </article>`;
 }
 
