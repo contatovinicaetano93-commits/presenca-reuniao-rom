@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-10T15:47:36Z",
+  "generated_at": "2026-12-10T15:53:17Z",
   "periodo": "2026-01-01 a 2026-12-01",
   "recorte": "Cabeleireiros + Manicure + Maquiadora",
   "match": "occupancyMergeKey + namesLooselyMatch (match-pro) + curated nicknames",
@@ -454,7 +454,7 @@
     ]
   },
   "october_update_2026-11-18": {
-    "brasil_open_days_period": 247,
+    "brasil_open_days_period": 231,
     "iguatemi_open_days_period": 334,
     "brasil_open_oct": 26,
     "iguatemi_open_oct": 31,
@@ -464,7 +464,7 @@
     "superseded_by": "panel_rebuild"
   },
   "contribuicao_salao": {
-    "generated_at": "2026-12-10T15:47:29Z",
+    "generated_at": "2026-12-10T15:53:18Z",
     "periodo": "2026-01-01 a 2026-11-14",
     "as_of": "2026-11-14",
     "generated_for": "2026-12-10",
@@ -502,28 +502,32 @@
   "as_of_presenca": "2026-12-01",
   "as_of_fat": "2026-11-14",
   "periodo_label": "jan–dez/2026",
-  "open_days_rule": "COUNT(DISTINCT visited_on) em salon_client_visits no período (inclui sábados; exclui dias sem visita). Não é calendário seg–sex.",
+  "open_days_rule": "Brasil abre terça a sábado. Dom/seg com visita esporádica no Avec são ignorados.",
   "panel_rebuild": {
-    "generated_at": "2026-12-10T15:47:28Z",
+    "generated_at": "2026-12-10T15:53:17Z",
     "brasil": {
       "period_start": "2026-01-01",
       "period_end_presenca": "2026-12-01",
       "as_of_fat": "2026-11-14",
-      "salon_open_days": 247,
+      "salon_open_days": 231,
       "open_by_month": {
-        "2026-01": 21,
+        "2026-01": 20,
         "2026-02": 19,
-        "2026-03": 23,
-        "2026-04": 21,
-        "2026-05": 22,
-        "2026-06": 22,
+        "2026-03": 21,
+        "2026-04": 20,
+        "2026-05": 21,
+        "2026-06": 20,
         "2026-07": 23,
-        "2026-08": 23,
-        "2026-09": 24,
-        "2026-10": 26,
-        "2026-11": 22,
+        "2026-08": 21,
+        "2026-09": 22,
+        "2026-10": 23,
+        "2026-11": 20,
         "2026-12": 1
       },
+      "visit_days_raw": 247,
+      "open_day_exceptions": [
+        "2026-11-20"
+      ],
       "fat_sources": {
         "2026-01": {
           "day_8123": null,
@@ -620,6 +624,8 @@
         "2026-11": 30,
         "2026-12": 1
       },
+      "visit_days_raw": 334,
+      "open_day_exceptions": [],
       "fat_sources": {
         "2026-01": {
           "day_8123": null,
@@ -698,9 +704,32 @@
       "fat_total": 30784257.93
     },
     "notes": [
-      "Dias abertos = dias com visita registrada (seg–sáb tipicamente); não é calendário comercial seg–sex.",
-      "Out/2026 Brasil = 26 (Mon–Sat menos feriado 12/10), não 23 úteis.",
+      "Brasil fecha domingo e segunda; visitas nesses dias são ignoradas.",
+      "Exceção BR 2026-11-20 (feriado Consciência Negra — abriu; já é sexta).",
+      "Iguatemi abre todos os dias.",
+      "Out/2026 Brasil ≈ 23 (terça–sábado; segundas com visita residual fora).",
       "Fat pode ter corte anterior à presença se 8123/P1 atrasarem."
     ]
+  },
+  "open_days_config": {
+    "description": "Calendário operacional por unidade para dias abertos do salão.",
+    "brasil": {
+      "closed_weekdays": [
+        "sunday",
+        "monday"
+      ],
+      "note": "Brasil abre terça a sábado. Dom/seg com visita esporádica no Avec são ignorados.",
+      "open_exceptions": [
+        {
+          "date": "2026-11-20",
+          "reason": "Feriado Consciência Negra — unidade abriu"
+        }
+      ]
+    },
+    "iguatemi": {
+      "closed_weekdays": [],
+      "note": "Iguatemi abre todos os dias (quando há visita registrada).",
+      "open_exceptions": []
+    }
   }
 }

@@ -600,7 +600,7 @@ async function boot(sessionUser){
   const periodLabel = DATA.periodo_label || 'jan–nov/2026';
   const asOfPres = DATA.as_of_presenca || null;
   const asOfFat = DATA.as_of_fat || null;
-  const openDaysRule = DATA.open_days_rule || 'Dias abertos = dias com visita registrada no Avec (inclui sábados; não é calendário seg–sex).';
+  const openDaysRule = DATA.open_days_rule || 'Brasil: terça–sábado (+ exceções). Iguatemi: todos os dias. Só conta dia com visita no Avec.';
   const fmtDate = iso => {
     if (!iso) return '—';
     const p = String(iso).slice(0, 10).split('-');
